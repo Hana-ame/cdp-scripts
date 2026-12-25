@@ -1,0 +1,13 @@
+import {openPage} from './cdp9222-lib.mjs'; import {attach} from './e2e-helpers.mjs'; import fs from 'node:fs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:9000,reuseUrl:'atlas-e2e-20261225'}); await p.send('Page.bringToFront'); await p.sleep(300); const h=attach(p);
+const log=(...a)=>console.log(new Date().toISOString().slice(11,19),...a);
+const nt=async(id)=>(await h.nodeText(id))?.replace(/\n+/g,' | ').slice(0,240)||'';
+const focus=async(id)=>{log('focus',id); const ok=await h.focus(id); await p.sleep(300); await h.closeInspector(); await p.sleep(300); log('focused',id,ok,'exists',await p.evalv(`!!document.querySelector('.react-flow__node[data-id="${id}"]')`));};
+const click=async(id,label)=>{log('click',label); const r=await h.clickNode(id,label); await p.sleep(900); log('clicked',JSON.stringify(r).slice(0,100));};
+const out={};
+await focus('efsm-idle'); out.idle0=await nt('efsm-idle'); log('idle0',out.idle0);
+await click('efsm-idle','▶ 写入 start 连线'); out.idleAfterSend=await nt('efsm-idle'); log('idleAfterSend',out.idleAfterSend);
+await focus('efsm-running'); out.runBefore=await nt('efsm-running'); log('runBefore',out.runBefore);
+await click('efsm-running','✓ 签收连线进入 RUNNING'); out.runAfterAccept=await nt('efsm-running'); log('runAfterAccept',out.runAfterAccept);
+fs.writeFileSync(process.env.TEMP+'/e2e-efsm-step.json',JSON.stringify(out,null,2));
+log('done part1'); await p.close(); process.exit(0);

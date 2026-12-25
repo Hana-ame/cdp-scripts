@@ -1,0 +1,23 @@
+const targetId = process.argv[2];
+const ws = new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let id = 0; const pending = new Map();
+ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
+ws.onerror = e => { console.error('WS ERROR', e.message || e); process.exit(1); };
+await new Promise((res) => { ws.onopen = res; });
+const send = (method, params={}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({id:i, method, params})); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ev = async expr => {
+  const r = await send('Runtime.evaluate', {expression: expr, returnByValue: true, awaitPromise: true});
+  if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text);
+  return r.result?.result?.value;
+};
+await send('Page.bringToFront');
+console.log('panel', await ev(`(()=>{const p=document.querySelector('#tm-opt-github-panel'); return p?p.innerText.slice(0,600):'no-panel';})()`));
+const clickRes = await ev(`(()=>{const b=document.querySelector('#tm-opt-github-panel .tm-opt-primary'); if(!b)return 'no-btn'; if(b.disabled)return 'disabled'; b.click(); return 'clicked';})()`);
+console.log('click', clickRes);
+await sleep(2500);
+const state = await ev(`(()=>{const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'}; const dialogs=[...document.querySelectorAll('[role=dialog],dialog')].filter(vis).map(e=>(e.innerText||'').slice(0,1200)); const inputs=[...document.querySelectorAll('input,textarea')].filter(vis).map(e=>({ph:e.placeholder||e.getAttribute('aria-label')||'',val:(e.value||'').slice(0,200),disabled:e.disabled})); const panel=document.querySelector('#tm-opt-github-panel'); return JSON.stringify({dialogs,inputs,panel:panel?panel.innerText.slice(0,1200):null,bodyTail:document.body.innerText.slice(-1600)});})()`);
+console.log(state);
+const targets = await send('Target.getTargets').catch(()=>null);
+console.log('targetsTip', JSON.stringify(targets?.result?.targetInfos?.filter(t=>t.type==='page').slice(0,4).map(t=>({url:t.url,title:t.title}))));
+ws.close();

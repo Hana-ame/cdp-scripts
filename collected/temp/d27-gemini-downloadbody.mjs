@@ -1,0 +1,11 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map(); let targetReq=null; let bodyP=null;
+const send=(method,params={})=>new Promise(res=>{const i=++seq; pend.set(i,res); ws.send(JSON.stringify({id:i,method,params}));});
+ws.onmessage=async ev=>{const m=JSON.parse(ev.data); if(m.method==='Network.responseReceived' && m.params.response.url.includes('batchexecute')){ targetReq=m.params.requestId; console.log('FOUND',targetReq); } if(m.method==='Network.loadingFinished' && m.params.requestId===targetReq && !bodyP){ bodyP=await send('Network.getResponseBody',{requestId:targetReq}); console.log('BODY', bodyP.result?.body?.slice(0,5000), 'B64', !!bodyP.result?.base64Encoded); } if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((res,rej)=>{ws.onopen=res; ws.onerror=rej;});
+await send('Network.enable'); await send('Page.enable');
+const r=await send('Runtime.evaluate',{expression:`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||'').includes('94a0df7-fixed')&&(b.getAttribute('aria-label')||'').startsWith('下载')); if(!b)return 'no-btn'; b.click(); return 'clicked';})()`,returnByValue:true});
+console.log('CLICK', r.result?.result?.value);
+await new Promise(r=>setTimeout(r,3000));
+ws.close();

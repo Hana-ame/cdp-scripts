@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""edge-cdp-daemon (Python 版, 零依赖, 单文件)
+
+复用一条已授权的 Edge / Chrome 调试 WebSocket，通过本地 HTTP 提供命令接口，
+避免每次自动化都新建连接（新版浏览器对默认 profile 的每条调试连接都要人工确认）。
+
+前置：
+  edge://inspect -> Remote debugging -> 勾选 "Allow remote debugging for this browser instance"
+  （勾选后浏览器会在 user-data-dir 写 DevToolsActivePort：第 1 行端口，第 2 行 /devtools/browser/<uuid>）
+
+用法：
+  python cdp_daemon.py
+  python cdp_daemon.py --public --token your-secret
+  python cdp_daemon.py --host 0.0.0.0 --token your-secret --allow-ips 127.0.0.1,172.16.0.0/12
+  curl "http://127.0.0.1:9222/status"
+  curl "http://127.0.0.1:9222/open?url=https://example.com&shot=a.png"
+  curl --get --data-urlencode "expr=document.title" "http://127.0.0.1:9222/js"
+  curl "http://127.0.0.1:9222/quit"
+
+环境变量（命令行 flag 优先级高于环境变量）：
+  CDP_DAEMON_HOST         监听地址，默认 127.0.0.1（--host）
+  CDP_ALLOW_LAN           设为 1/true 时监听 0.0.0.0（--public / --listen-all）
+  CDP_DAEMON_PORT         HTTP 端口，默认 9222（--port）
+  CDP_DAEMON_TOKEN        访问令牌，非本机监听时强制要求（--token）
+  CDP_ALLOW_IPS           来源 IP/CIDR 白名单，逗号分隔（--allow-ips）
+  CDP_SHOT_DIR            截图输出目录限制，非本机监听时默认当前目录（--shot-dir）
+  CDP_INSECURE_NO_AUTH    设为 1/true 允许非本机无令牌监听，慎用（--no-auth）
+  CDP_DEVTOOLS_PORT_FILE  DevToolsActivePort 文件路径，默认 Edge 稳定版默认目录
+  CDP_CONNECT_TIMEOUT     握手等待人工确认的秒数，默认 0 = 永久等待（不超时）；>0 才限时
+"""
+import argparse
+import base64
+import hmac
+import ipaddress
+import json
+import os
+import re
+import socket
+import struct
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+# 本地代理会让 127.0.0.1 连接被转发出去
+for _k in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+    os.environ.pop(_k, None)
+
+DEFAULT_PORT_FILE = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+    "Microsoft", "Edge", "User Data", "DevToolsActivePort",
+)
+
+
+def _env_bool(name):
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _is_loopback_host(host):
+    h = host.strip().lower()
+    if h in ("localhost", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+def _parse_allow_ips(raw):
+    nets = []
+    if not raw:
+        return nets
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        nets.append(ipaddress.ip_network(item, strict=False))
+    return nets
+
+
+def _parse_connect_timeout(raw):
+    """握手等待人工确认的超时（秒）。0 / 负数 / inf / forever / 留空 → None = 永久等待。"""
+    s = (raw or "").strip().lower()
+    if s in ("", "0", "inf", "infinity", "forever", "never", "none"):
+        return None
+    try:
+        v = float(s)
+    except ValueError:
+        raise SystemExit(f"无效的 CDP_CONNECT_TIMEOUT: {raw!r}（秒数，0 或留空表示永久等待）")
+    return v if v > 0 else None
+
+
+def _parse_config(argv=None):
+    p = argparse.ArgumentParser(
+        prog="cdp_daemon.py",
+        description="复用已授权 Edge/Chrome 调试 WebSocket 的本地 HTTP 守护进程",
+    )
+    p.add_argument("--host", default=None, help="监听地址（默认 127.0.0.1；覆盖 CDP_DAEMON_HOST 与 --public）")
+    p.add_argument("--public", "--listen-all", dest="public", action="store_true",
+                   help="监听 0.0.0.0（等价于 CDP_ALLOW_LAN=1）")
+    p.add_argument("--port", type=int, default=None, help="HTTP 端口（默认 9222 或 CDP_DAEMON_PORT）")
+    p.add_argument("--token", default=None, help="访问令牌（覆盖 CDP_DAEMON_TOKEN）")
+    p.add_argument("--allow-ips", dest="allow_ips", default=None,
+                   help="来源 IP/CIDR 白名单，逗号分隔（覆盖 CDP_ALLOW_IPS）")
+    p.add_argument("--shot-dir", dest="shot_dir", default=None,
+                   help="限制截图输出目录（覆盖 CDP_SHOT_DIR；非本机监听时默认当前目录）")
+    p.add_argument("--no-auth", dest="no_auth", action="store_true",
+                   help="显式允许非本机地址无令牌监听（危险，仅限隔离内网）")
+    args = p.parse_args(argv)
+
+    env_host = os.environ.get("CDP_DAEMON_HOST", "").strip()
+    allow_lan = args.public or _env_bool("CDP_ALLOW_LAN")
+    if args.host is not None:
+        host = args.host.strip()
+    elif env_host:
+        host = env_host
+    elif allow_lan:
+        host = "0.0.0.0"
+    else:
+        host = "127.0.0.1"
+
+    port = args.port if args.port is not None else int(os.environ.get("CDP_DAEMON_PORT", "9222"))
+    token = args.token if args.token is not None else os.environ.get("CDP_DAEMON_TOKEN", "")
+    allow_ips_raw = args.allow_ips if args.allow_ips is not None else os.environ.get("CDP_ALLOW_IPS", "")
+    no_auth = args.no_auth or _env_bool("CDP_INSECURE_NO_AUTH")
+    shot_dir_raw = args.shot_dir if args.shot_dir is not None else os.environ.get("CDP_SHOT_DIR", "").strip()
+
+    try:
+        allow_nets = _parse_allow_ips(allow_ips_raw)
+    except ValueError as e:
+        p.error(f"无效的 --allow-ips / CDP_ALLOW_IPS: {e}")
+
+    is_loopback = _is_loopback_host(host)
+    if not is_loopback and not token and not no_auth:
+        print(
+            f"[daemon] 拒绝启动：监听非本机地址 {host} 时必须设置访问令牌，防止局域网未授权接管浏览器。\n"
+            "  推荐用法：python cdp_daemon.py --public --token <你的密钥>\n"
+            "  或设置环境变量：CDP_ALLOW_LAN=1 CDP_DAEMON_TOKEN=<你的密钥>\n"
+            "  如确需在隔离内网免密监听，请显式追加 --no-auth（或 CDP_INSECURE_NO_AUTH=1）。",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.exit(2)
+
+    shot_dir = os.path.realpath(shot_dir_raw) if shot_dir_raw else (None if is_loopback else os.path.realpath(os.getcwd()))
+
+    return {
+        "port_file": os.environ.get("CDP_DEVTOOLS_PORT_FILE", DEFAULT_PORT_FILE),
+        "host": host,
+        "port": port,
+        "connect_timeout": _parse_connect_timeout(os.environ.get("CDP_CONNECT_TIMEOUT")),
+        "token": token,
+        "allow_nets": allow_nets,
+        "allow_ips_raw": allow_ips_raw,
+        "no_auth": no_auth,
+        "is_loopback": is_loopback,
+        "shot_dir": shot_dir,
+    }
+
+
+PORT_FILE = os.environ.get("CDP_DEVTOOLS_PORT_FILE", DEFAULT_PORT_FILE)
+HTTP_HOST = "127.0.0.1"
+HTTP_PORT = int(os.environ.get("CDP_DAEMON_PORT", "9222"))
+CONNECT_TIMEOUT = _parse_connect_timeout(os.environ.get("CDP_CONNECT_TIMEOUT"))
+AUTH_TOKEN = ""
+ALLOW_NETS = []
+SHOT_DIR = None
+
+
+class BadRequestError(ValueError):
+    pass
+
+
+class CdpProtocolError(RuntimeError):
+    """CDP 协议层错误（JSON-RPC error 响应）：WebSocket 本身仍然健康，不应触发 drop/重连。"""
+
+    def __init__(self, method, error):
+        self.method = method
+        self.code = error.get("code") if isinstance(error, dict) else None
+        self.cdp_message = str(error.get("message", "")) if isinstance(error, dict) else str(error)
+        super().__init__(f"{method} -> {json.dumps(error, ensure_ascii=False)}")
+        # 选中的标签被关掉后 sessionId 失效：重新 attach 到存活标签即可，不需要重连
+        self.session_lost = self.code == -32001 or bool(
+            re.search(r"session with given id not found|no target with given id|target closed",
+                      self.cdp_message, re.I))
+
+
+class WS:
+    """极简 WebSocket 客户端：只支持文本帧，够 CDP 用。"""
+
+    def __init__(self, ws_url, timeout=30):
+        rest = ws_url.split("://", 1)[1]
+        hostport, path = rest.split("/", 1)
+        host, port = hostport.rsplit(":", 1) if ":" in hostport else (hostport, "80")
+        self.s = socket.create_connection((host, int(port)), timeout=timeout)
+        self.buf = b""
+        key = base64.b64encode(os.urandom(16)).decode()
+        # 注意：不能带 Origin 头，否则浏览器 403 拒绝
+        req = (
+            f"GET /{path} HTTP/1.1\r\n"
+            f"Host: {host}:{port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        self.s.sendall(req.encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.s.recv(4096)
+            if not chunk:
+                raise ConnectionError("握手期间连接被关闭")
+            head += chunk
+        head, self.buf = head.split(b"\r\n\r\n", 1)
+        status = head.split(b"\r\n")[0].decode("utf-8", "replace")
+        if " 101 " not in status + " ":
+            raise ConnectionError("握手失败: " + head.decode("utf-8", "replace")[:300])
+        # 握手完成后取消读超时：连接可能长时间空闲，不能因 idle 被 drop（drop 重连会再弹确认）
+        self.s.settimeout(None)
+
+    def send_text(self, text):
+        data = text.encode()
+        n, mask = len(data), os.urandom(4)
+        head = b"\x81"
+        if n < 126:
+            head += bytes([0x80 | n])
+        elif n < 65536:
+            head += bytes([0x80 | 126]) + struct.pack(">H", n)
+        else:
+            head += bytes([0x80 | 127]) + struct.pack(">Q", n)
+        self.s.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _read(self, n):
+        while len(self.buf) < n:
+            chunk = self.s.recv(65536)
+            if not chunk:
+                raise ConnectionError("连接已关闭")
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def recv_text(self):
+        parts = []
+        while True:
+            b1, b2 = self._read(2)
+            fin, opcode, n = b1 & 0x80, b1 & 0x0F, b2 & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self._read(8))[0]
+            payload = self._read(n)
+            if opcode == 0x8:
+                raise ConnectionError("收到关闭帧")
+            if opcode in (0x9, 0xA):
+                continue  # ping/pong 忽略
+            if opcode in (0x0, 0x1, 0x2):
+                parts.append(payload)
+            if fin:
+                return b"".join(parts).decode("utf-8", "replace")
+
+
+class CDP:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.ws = None
+        self.id = 0
+        self.session = None
+        self.target = None
+        self.state = "connecting"
+        self.err = ""
+        self.ready = threading.Event()
+        threading.Thread(target=self._connect_loop, daemon=True).start()
+
+    def _connect_loop(self):
+        while True:
+            if self.ws is not None:
+                time.sleep(1)
+                continue
+            self.state, self.err = "connecting", ""
+            try:
+                lines = [l.strip() for l in
+                         open(PORT_FILE, encoding="utf-8").read().splitlines() if l.strip()]
+                ws = WS(f"ws://127.0.0.1:{lines[0]}{lines[1]}", timeout=CONNECT_TIMEOUT)
+                with self.lock:
+                    self.ws, self.session, self.target = ws, None, None
+                v = self.send("Browser.getVersion")
+                self.state = "up"
+                self.ready.set()
+                print(f"[daemon] connected: {v.get('product')} @ port {lines[0]}", flush=True)
+            except Exception as e:  # noqa: BLE001
+                self.state, self.err = "down", f"{type(e).__name__}: {e}"
+                self.ready.clear()
+                print(f"[daemon] connect failed: {self.err}", flush=True)
+                time.sleep(5)
+
+    def drop(self, why):
+        self.ready.clear()
+        with self.lock:
+            if self.ws is not None:
+                try:
+                    self.ws.s.close()
+                except OSError:
+                    pass
+            self.ws = None
+            self.state, self.err = "down", why
+        print(f"[daemon] dropped: {why}", flush=True)
+
+    def send(self, method, params=None, session=None):
+        with self.lock:
+            if self.ws is None:
+                raise RuntimeError("尚未连接到浏览器（等待人工确认）")
+            self.id += 1
+            msg = {"id": self.id, "method": method, "params": params or {}}
+            if session:
+                msg["sessionId"] = session
+            # 只有真正的传输层异常（断连 / 读超时 / 帧损坏）才 drop 并重连。
+            # 浏览器返回的 JSON-RPC error（如 -32001 会话已失效）不关闭 WebSocket ——
+            # 重连会新建连接，而 Edge 每条新连接都要人工点一次「允许」。
+            try:
+                self.ws.send_text(json.dumps(msg))
+                while True:
+                    m = json.loads(self.ws.recv_text())
+                    if m.get("id") == self.id:
+                        break
+            except (ConnectionError, OSError, ValueError) as e:
+                self.drop(f"{type(e).__name__}: {e}")
+                raise
+            if "error" in m:
+                err = CdpProtocolError(method, m["error"])
+                if session and session == self.session and err.session_lost:
+                    self.session = None
+                    self.target = None
+                raise err
+            return m.get("result", {})
+
+    # ---------- 高层操作 ----------
+    def attach(self, target_id):
+        self.target = target_id
+        try:
+            self.session = self.send("Target.attachToTarget",
+                                     {"targetId": target_id, "flatten": True})["sessionId"]
+            self.send("Page.enable", session=self.session)
+            self.send("Runtime.enable", session=self.session)
+        except CdpProtocolError:
+            self.session, self.target = None, None
+            raise
+        return self.session
+
+    def use(self, target_id=None):
+        if target_id:
+            return self.attach(target_id)
+        if not self.session:
+            pages = [t for t in self.send("Target.getTargets")["targetInfos"] if t["type"] == "page"]
+            self.attach(pages[0]["targetId"] if pages
+                        else self.send("Target.createTarget", {"url": "about:blank"})["targetId"])
+        return self.session
+
+    def with_session(self, fn):
+        """带 session 执行命令；若选中的标签刚好被关掉（-32001 会话失效），
+        清掉失效 session 并自动 attach 到一个还活着的标签重试一次 —— 全程复用同一条 WebSocket。"""
+        s = self.use()
+        try:
+            return fn(s)
+        except CdpProtocolError as e:
+            if not e.session_lost:
+                raise
+            if self.session == s:
+                self.session = self.target = None
+            return fn(self.use())
+
+    def wait_ready(self, timeout=30):
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                if self.with_session(lambda s: self.send(
+                        "Runtime.evaluate",
+                        {"expression": "document.readyState", "returnByValue": True},
+                        session=s)["result"].get("value") == "complete"):
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(0.4)
+        return False
+
+    def meta(self):
+        expr = ("JSON.stringify({url:location.href,title:document.title,"
+                "chars:document.body?document.body.innerText.length:0,"
+                "text:document.body?document.body.innerText.replace(/\\s+/g,' ').slice(0,300):''})")
+        r = self.with_session(lambda s: self.send(
+            "Runtime.evaluate", {"expression": expr, "returnByValue": True}, session=s))
+        return json.loads(r["result"]["value"])
+
+    def _resolve_shot_path(self, path):
+        if SHOT_DIR is None:
+            return os.path.abspath(path)
+        candidate = path if os.path.isabs(path) else os.path.join(SHOT_DIR, path)
+        resolved = os.path.realpath(candidate)
+        try:
+            common = os.path.commonpath([SHOT_DIR, resolved])
+        except ValueError:
+            raise BadRequestError("shot path outside allowed directory")
+        if common != SHOT_DIR or resolved == SHOT_DIR:
+            raise BadRequestError("shot path outside allowed directory")
+        return resolved
+
+    def shot(self, path):
+        out = self._resolve_shot_path(path)
+        data = self.with_session(lambda s: self.send(
+            "Page.captureScreenshot", {"format": "png"}, session=s))["data"]
+        with open(out, "wb") as f:
+            f.write(base64.b64decode(data))
+        return out
+
+
+cdp = None
+
+
+class QuietHTTPServer(ThreadingHTTPServer):
+    """短连接客户端提前断开（RST/管道关闭）属正常现象，吞掉这类 traceback 噪音。"""
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, ConnectionAbortedError,
+                            BrokenPipeError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _reply(self, obj, code=200, extra_headers=None):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _check_access(self):
+        if ALLOW_NETS:
+            raw_ip = self.client_address[0]
+            ip = raw_ip[7:] if raw_ip.startswith("::ffff:") else raw_ip
+            try:
+                addr = ipaddress.ip_address(ip)
+            except ValueError:
+                self._reply({"ok": False, "error": "forbidden"}, 403)
+                return False
+            if not any(addr in net for net in ALLOW_NETS):
+                self._reply({"ok": False, "error": "forbidden"}, 403)
+                return False
+
+        if AUTH_TOKEN:
+            auth = self.headers.get("Authorization", "")
+            if auth[:7].lower() == "bearer ":
+                tok = auth[7:].strip()
+            else:
+                tok = self.headers.get("X-CDP-Token", "").strip()
+            if not hmac.compare_digest(tok.encode("utf-8"), AUTH_TOKEN.encode("utf-8")):
+                self._reply({"ok": False, "error": "unauthorized"}, 401, {"WWW-Authenticate": "Bearer"})
+                return False
+        return True
+
+    def do_GET(self):
+        if not self._check_access():
+            return
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        try:
+            if u.path != "/status" and not cdp.ready.wait(timeout=float(q.get("wait", 240))):
+                return self._reply({"ok": False, "state": cdp.state,
+                                    "error": "等待浏览器确认超时：" + cdp.err}, 503)
+            res = self.route(u.path, q)
+            code = 404 if res.get("error") == "unknown path" else 200
+            self._reply(res, code)
+        except BadRequestError as e:
+            self._reply({"ok": False, "error": str(e)}, 400)
+        except Exception as e:  # noqa: BLE001
+            self._reply({"ok": False, "state": cdp.state, "error": f"{type(e).__name__}: {e}"}, 500)
+
+    def route(self, path, q):
+        if path == "/status":
+            pages = []
+            if cdp.ws is not None:
+                try:
+                    pages = [{"title": t.get("title"), "url": t.get("url")}
+                             for t in cdp.send("Target.getTargets")["targetInfos"]
+                             if t["type"] == "page"]
+                except Exception:  # noqa: BLE001
+                    pass
+            return {"ok": cdp.state == "up", "state": cdp.state, "error": cdp.err,
+                    "current": cdp.target, "pages": pages}
+        if path == "/targets":
+            return {"ok": True, "targets": [
+                {"id": t["targetId"], "title": t.get("title"), "url": t.get("url")}
+                for t in cdp.send("Target.getTargets")["targetInfos"] if t["type"] == "page"]}
+        if path == "/use":
+            return {"ok": True, "session": cdp.use(q.get("target"))}
+        if path in ("/open", "/nav"):
+            url = q.get("url", "about:blank")
+            if path == "/open":
+                cdp.attach(cdp.send("Target.createTarget", {"url": "about:blank"})["targetId"])
+            cdp.with_session(lambda s: cdp.send("Page.navigate", {"url": url}, session=s))
+            cdp.wait_ready()
+            time.sleep(0.6)
+            meta = cdp.meta()
+            if q.get("shot"):
+                meta["shot"] = cdp.shot(q["shot"])
+            return {"ok": True, **meta}
+        if path == "/js":
+            r = cdp.with_session(lambda s: cdp.send(
+                "Runtime.evaluate",
+                {"expression": q.get("expr", "1"), "returnByValue": True,
+                 "awaitPromise": True}, session=s))["result"]
+            return {"ok": True, "value": r.get("value"), "type": r.get("type"),
+                    "desc": r.get("description")}
+        if path == "/shot":
+            return {"ok": True, "path": cdp.shot(q.get("path") or "shot.png")}
+        if path == "/cookies":
+            cs = cdp.send("Storage.getCookies").get("cookies", [])
+            dom = {}
+            for c in cs:
+                d = c["domain"].lstrip(".")
+                dom[d] = dom.get(d, 0) + 1
+            return {"ok": True, "total": len(cs), "domains": len(dom),
+                    "top": sorted(dom.items(), key=lambda x: -x[1])[:20]}
+        if path == "/quit":
+            threading.Thread(target=lambda: (time.sleep(0.2), os._exit(0)), daemon=True).start()
+            return {"ok": True, "bye": True}
+        return {"ok": False, "error": "unknown path"}
+
+
+def main():
+    global PORT_FILE, HTTP_HOST, HTTP_PORT, CONNECT_TIMEOUT, AUTH_TOKEN, ALLOW_NETS, SHOT_DIR, cdp
+    cfg = _parse_config()
+    PORT_FILE = cfg["port_file"]
+    HTTP_HOST = cfg["host"]
+    HTTP_PORT = cfg["port"]
+    CONNECT_TIMEOUT = cfg["connect_timeout"]
+    AUTH_TOKEN = cfg["token"]
+    ALLOW_NETS = cfg["allow_nets"]
+    SHOT_DIR = cfg["shot_dir"]
+
+    cdp = CDP()
+    if not cfg["is_loopback"]:
+        auth_desc = "token" if AUTH_TOKEN else "DISABLED (--no-auth)"
+        ips_desc = cfg["allow_ips_raw"] or "*"
+        print(
+            f"[WARN] listening on non-loopback {HTTP_HOST}:{HTTP_PORT} "
+            f"(auth={auth_desc}, allow_ips={ips_desc}, shot_dir={SHOT_DIR})",
+            flush=True,
+        )
+    print(f"[daemon] http://{HTTP_HOST}:{HTTP_PORT}  DevToolsActivePort={PORT_FILE}", flush=True)
+    QuietHTTPServer((HTTP_HOST, HTTP_PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

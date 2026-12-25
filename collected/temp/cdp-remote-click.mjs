@@ -1,0 +1,14 @@
+const targetId = process.argv[2];
+const ws = new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let id = 0; const pending = new Map();
+ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
+ws.onerror = e => { console.error('WS ERROR', e.message || e); process.exit(1); };
+await new Promise((res) => { ws.onopen = res; });
+const send = (method, params={}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({id:i, method, params})); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+await send('Page.bringToFront');
+await send('Runtime.evaluate', { expression: `(()=>{const b=[...document.querySelectorAll('button')].find(x=>(x.textContent||'').trim()==='导入 GitHub'); if(!b) return 'no-btn'; b.click(); return 'clicked';})()`, returnByValue: true });
+await sleep(1200);
+const r = await send('Runtime.evaluate', { expression: `(()=>{const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'}; const inputs=[...document.querySelectorAll('input,textarea,[contenteditable=true]')].filter(vis).map(e=>({tag:e.tagName,type:e.type||'',cls:(e.className||'').toString().slice(0,80),ph:e.placeholder||e.getAttribute('aria-label')||'',val:(e.value||e.innerText||'').slice(0,200)})); const dialogs=[...document.querySelectorAll('[role=dialog],dialog,.modal,[id*=github i],[class*=github i],[id*=modal i]')].filter(vis).map(e=>({tag:e.tagName,id:e.id||'',cls:(e.className||'').toString().slice(0,80),txt:(e.innerText||'').slice(0,1000)})); return JSON.stringify({inputs,dialogs,bodyTail:document.body.innerText.slice(-1200)});})()`, returnByValue: true });
+console.log(r.result?.result?.value);
+ws.close();

@@ -1,0 +1,15 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map(); const events=[];
+ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);} else if(m.method==='Runtime.exceptionThrown'){events.push('EXC '+(m.params.exceptionDetails?.exception?.description||m.params.exceptionDetails?.text||'').slice(0,300));} else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error'){events.push('ERR '+(m.params.args||[]).map(a=>a.value||a.description||'').join(' ').slice(0,300));} else if(m.method==='Network.loadingFailed'){events.push('FAIL '+m.params.errorText+' '+m.params.type);} else if(m.method==='Network.responseReceived'&&m.params.response.status>=400){events.push('HTTP '+m.params.response.status+' '+m.params.response.url.slice(0,160));}};
+await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq;pend.set(i,res);ws.send(JSON.stringify({id:i,method,params}));});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ev=async expr=>{const r=await send('Runtime.evaluate',{expression:expr,returnByValue:true,awaitPromise:true}); return r.result?.result?.value;};
+await send('Runtime.enable'); await send('Network.enable'); await send('Page.bringToFront');
+console.log('BEFORE', JSON.stringify(await ev('({ready:document.readyState, href:location.href, title:document.title, bodyLen:document.body.innerText.length, scripts:document.scripts.length})')));
+await send('Page.reload',{ignoreCache:true});
+await sleep(10000);
+console.log('AFTER', JSON.stringify(await ev('({ready:document.readyState, href:location.href, title:document.title, bodyLen:document.body.innerText.length, body:document.body.innerText.slice(0,800), ql:document.querySelectorAll(".ql-editor").length, mainHtmlLen: (document.querySelector("main")?.innerHTML||"").length, appRoots:[...document.body.children].map(e=>e.tagName+"#"+e.id).slice(0,20)})')));
+console.log('EVENTS', JSON.stringify(events.slice(-25), null, 2));
+ws.close();

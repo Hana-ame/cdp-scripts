@@ -1,0 +1,12 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas();
+console.log('active',await p.evalv(`document.activeElement?.tagName+' '+(document.activeElement?.getAttribute('title')||document.activeElement?.innerText||'').slice(0,40)`));
+console.log('before',await p.evalv(`document.body.innerText.includes('Chunk 坐标')+' '+(document.querySelector('input[placeholder*="Chunk"]')?'yes':'no')`));
+await p.evalv(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',ctrlKey:true,bubbles:true,cancelable:true}))`); await p.sleep(500);
+console.log('afterSynthK',await p.evalv(`(()=>{const e=document.querySelector('input[placeholder*="Chunk"]'); return e?JSON.stringify({vis:e.getBoundingClientRect().width>0,ph:e.placeholder}):'none';})()`));
+await p.key('Escape','Escape'); await p.sleep(300);
+console.log('afterEsc',await p.evalv(`!!document.querySelector('input[placeholder*="Chunk"]')`));
+await p.send('Page.bringToFront'); await p.sleep(200);
+await p.key('k','KeyK',2); await p.sleep(500);
+console.log('afterRealK',await p.evalv(`(()=>{const e=document.querySelector('input[placeholder*="Chunk"]'); return e?JSON.stringify({vis:e.getBoundingClientRect().width>0,ph:e.placeholder}):'none';})()`));
+await p.close();

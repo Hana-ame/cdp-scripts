@@ -1,0 +1,6 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas();
+await p.sleep(1000);
+const r=await p.evalv(`(()=>{const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}; const se=document.querySelector('input[placeholder*="Chunk"]'); const sb=[...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='关闭编辑面板'); const zoom=[...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='放大'); const zr=zoom?.getBoundingClientRect(); const ztop=zr?document.elementFromPoint(zr.x+zr.width/2,zr.y+zr.height/2):null; const banner=document.body.innerText.slice(0,200); return JSON.stringify({nodesDom:document.querySelectorAll('.react-flow__node').length,searchInput:se?{vis:vis(se),ph:se.placeholder}:null,zoom:zr?{x:zr.x,y:zr.y,w:zr.width,h:zr.height,top:ztop?.tagName+'.'+(ztop?.className?.toString?.().slice(0,60)||'')}:null,tf:document.querySelector('.react-flow__viewport')?.style.transform,bodyStart:banner});})()`);
+console.log(r);
+await p.close();

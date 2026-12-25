@@ -1,0 +1,5 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const r=await p.evalv(`(()=>{const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}; const se=[...document.querySelectorAll('input')].find(e=>(e.placeholder||'').includes('Chunk')&&vis(e)); const close=[...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='关闭编辑面板'&&vis(b)); const ins=close?.closest('aside,div.pointer-events-auto'); const ids=[...document.querySelectorAll('.react-flow__node[data-id]')].map(n=>n.getAttribute('data-id')).filter(id=>id.includes('markdown')||id.includes('demo')); return JSON.stringify({search:se?{val:se.value}:null,inspector:!!close,inspectorText:ins?ins.innerText.slice(0,250):null,ids,vis:document.visibilityState,tf:document.querySelector('.react-flow__viewport')?.style.transform,active:document.activeElement?.tagName});})()`);
+console.log(r);
+await p.close();

@@ -1,0 +1,11 @@
+import {openPage} from './cdp9222-lib.mjs';
+const p=await openPage('http://localhost:8787/',{wait:9000});
+await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.title&&b.title.startsWith('定位')); if(b) b.click();})()`);
+await p.sleep(300); await p.typeText('demo-slider-node'); await p.sleep(800);
+console.log('modal', await p.evalv(`document.body.innerText.includes('精确跃迁')||document.body.innerText.includes('演示')||document.querySelector('.z-50')?.innerText?.slice(0,300)`));
+await p.key('Enter','Enter'); await p.sleep(1500);
+const info=async()=>console.log(JSON.stringify(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-slider-node"]'); if(!n)return null; const r=n.getBoundingClientRect(); return {rect:[r.x,r.y,r.width,r.height], text:n.innerText, html:n.innerHTML.slice(0,800), sliders:n.querySelectorAll('[class*=slider],input[type=range]').length, zoom:document.querySelector('.react-flow__viewport')?.style.transform};})()`)));
+await info();
+await p.sleep(4000); await info();
+console.log('ERR',p.errors,'BAD',p.bad);
+await p.close(); process.exit(0);

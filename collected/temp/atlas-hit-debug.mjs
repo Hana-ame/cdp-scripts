@@ -1,0 +1,5 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas();
+const r=await p.evalv(`(()=>{const inp=document.querySelector('input[placeholder*="Chunk"]'); const r=inp.getBoundingClientRect(); const cx=r.x+r.width/2, cy=r.y+r.height/2; const top=document.elementFromPoint(cx,cy); const path=[]; let e=top; for(let i=0;i<6&&e;i++){path.push(e.tagName+'.'+(e.className?.toString?.().slice(0,80)||'')+' z='+getComputedStyle(e).zIndex+' pe='+getComputedStyle(e).pointerEvents); e=e.parentElement;} const allInp=[...document.querySelectorAll('input')].filter(x=>x.placeholder.includes('Chunk')).map(x=>({rect:(()=>{const q=x.getBoundingClientRect();return [q.x,q.y,q.width,q.height]})(),vis:x.getBoundingClientRect().width>0,val:x.value})); return JSON.stringify({cx,cy,top:top?.tagName+'.'+(top?.className?.toString?.().slice(0,100)||''),path,allInp,scroll:[scrollX,scrollY],dpr:devicePixelRatio,zoom:visualViewport?.scale,inner:[innerWidth,innerHeight]});})()`);
+console.log(r);
+await p.close();

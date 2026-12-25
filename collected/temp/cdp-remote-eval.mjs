@@ -1,0 +1,12 @@
+const targetId = process.argv[2];
+const expr = process.argv[3] || 'document.body.innerText';
+const ws = new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let id = 0; const pending = new Map();
+ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
+ws.onerror = e => { console.error('WS ERROR', e.message || e); process.exit(1); };
+await new Promise((res) => { ws.onopen = res; });
+const send = (method, params={}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({id:i, method, params})); });
+const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+if (r.result?.exceptionDetails) console.error(JSON.stringify(r.result.exceptionDetails));
+console.log(r.result?.result?.value ?? JSON.stringify(r));
+ws.close();

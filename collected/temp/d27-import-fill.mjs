@@ -1,0 +1,15 @@
+const target='<TARGET_ID>';
+const ws=new WebSocket('ws://127.0.0.1:9222/devtools/page/'+target);
+let seq=0; const pend=new Map();
+ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((res,rej)=>{ws.onopen=res;ws.onerror=rej;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq; pend.set(i,res); ws.send(JSON.stringify({id:i,method,params}));});
+await send('Page.bringToFront');
+const txt=process.argv[2]||'https://github.com/Hana-ame/atlas-hybrid-canvas/commit/aac1a6bf274f6f24723dac19f9c0a5902ed2d213';
+const r=await send('Runtime.evaluate',{expression:`(()=>{const ta=[...document.querySelectorAll('textarea')].find(e=>/GitHub/.test(e.placeholder||'')); if(!ta)return null; ta.focus(); ta.select(); const rr=ta.getBoundingClientRect(); return {x:rr.x+rr.width/2,y:rr.y+rr.height/2};})()`,returnByValue:true});
+console.log('TA',JSON.stringify(r.result?.result?.value));
+await send('Runtime.evaluate',{expression:`(()=>{const ta=[...document.querySelectorAll('textarea')].find(e=>/GitHub/.test(e.placeholder||'')); if(!ta)return false; ta.focus(); const s=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set; s.call(ta,${JSON.stringify(txt)}); ta.dispatchEvent(new Event('input',{bubbles:true})); return true;})()`,returnByValue:true});
+await new Promise(r=>setTimeout(r,1000));
+const st=await send('Runtime.evaluate',{expression:`(()=>{const ta=[...document.querySelectorAll('textarea')].find(e=>/GitHub/.test(e.placeholder||'')); const btns=[...document.querySelectorAll('button')].map(b=>({t:(b.innerText||'').trim(),d:b.disabled,vis:b.getBoundingClientRect().width>0})).filter(x=>x.vis&&/导入|取消|读取/.test(x.t)); return JSON.stringify({val:ta?.value,btns,tail:document.body.innerText.slice(-700)});})()`,returnByValue:true});
+console.log('STATE',st.result?.result?.value);
+ws.close();

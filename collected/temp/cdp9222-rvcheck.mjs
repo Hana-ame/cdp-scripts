@@ -1,0 +1,4 @@
+import {openPage} from './cdp9222-lib.mjs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:3000,reuseUrl:'atlas-e2e-20261225'});
+const r=await p.evalv(`(async()=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('atlas-hybrid-canvas-db',2);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}); return await new Promise(res=>{const q=db.transaction('kv','readonly').objectStore('kv').get('atlas-hybrid-local-overlay-v1:room:atlas-e2e-20261225');q.onsuccess=()=>{const v=q.result?.runtimeVars?.['eg-reactive-onchange']||{}; res({vars:Object.keys(v), statusLine:v.statusLine, allowConnect:v.allowConnect, buttons:(v.contents||[]).flat().filter(b=>b?.type==='button'), text:(v.contents||[]).flat().filter(b=>b?.type==='text').map(b=>b.text)});};});})()`);
+console.log(JSON.stringify(r,null,1).slice(0,2200)); await p.close(); process.exit(0);

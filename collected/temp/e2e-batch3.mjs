@@ -1,0 +1,54 @@
+import {openPage} from './cdp9222-lib.mjs'; import {attach} from './e2e-helpers.mjs'; import fs from 'node:fs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:9000,reuseUrl:'atlas-e2e-20261225'}); await p.send('Page.bringToFront'); await p.sleep(300); const h=attach(p);
+const results=[]; const rec=(n,pass,d)=>{results.push({n,pass,d}); console.log((pass?'PASS':'FAIL')+' | '+n+' | '+JSON.stringify(d).slice(0,650));};
+const focusNode=async(id)=>{const ok=await h.focus(id); await p.sleep(300); await h.closeInspector(); await p.sleep(350); return ok;};
+const test=async(n,fn)=>{try{const r=await fn(); rec(n,!!r.pass,r.detail||r);}catch(e){rec(n,false,{error:String(e&&e.stack||e).slice(0,700)});}};
+const nt=async(id)=>(await h.nodeText(id))?.replace(/\n+/g,' | ')||'';
+const btnInfo=async(id)=>p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="${id}"]');if(!n)return [];return [...n.querySelectorAll('button')].filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.title;}).map(b=>({t:(b.innerText||'').replace(/\\s+/g,' ').trim().slice(0,40),disabled:b.disabled,top:(()=>{const r=b.getBoundingClientRect();const e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return e===b||b.contains(e);})()}));})()`);
+
+await test('FSM 状态机转移链（IDLE→RUNNING→PAUSED→RUNNING→DONE→IDLE）',async()=>{
+ await focusNode('fsm-idle'); const idle0=await nt('fsm-idle'); const b0=await btnInfo('fsm-idle');
+ await h.clickNode('fsm-idle','▶ 启动 (start → RUNNING)'); await p.sleep(1000);
+ await focusNode('fsm-running'); const run1=await nt('fsm-running');
+ await h.clickNode('fsm-running','⏸ 暂停'); await p.sleep(1000);
+ await focusNode('fsm-paused'); const paused=await nt('fsm-paused');
+ await h.clickNode('fsm-paused','▶ 恢复 (→ RUNNING)'); await p.sleep(1000);
+ await focusNode('fsm-running'); const run2=await nt('fsm-running');
+ await h.clickNode('fsm-running','✓ 完成'); await p.sleep(1000);
+ await focusNode('fsm-done'); const done=await nt('fsm-done');
+ await h.clickNode('fsm-done','↻ 重新开始 (restart → IDLE)'); await p.sleep(1000);
+ await focusNode('fsm-idle'); const idle1=await nt('fsm-idle');
+ const pass=idle0.includes('当前激活')&&run1.includes('当前激活')&&run1.includes('来源：IDLE (start)')&&paused.includes('当前激活')&&paused.includes('来源：RUNNING (pause)')&&run2.includes('当前激活')&&run2.includes('来源：PAUSED (resume)')&&done.includes('当前激活')&&done.includes('来源：RUNNING (finish)')&&idle1.includes('当前激活');
+ return {pass,detail:{buttonsIdle:b0,idle0:idle0.slice(40,170),run1:run1.slice(0,170),paused:paused.slice(0,170),run2:run2.slice(0,170),done:done.slice(0,170),idle1:idle1.slice(40,180)}};
+});
+await test('FSM 监视器联动（emit 到 fsm-monitor）',async()=>{
+ await focusNode('fsm-monitor'); const m0=await nt('fsm-monitor');
+ return {pass:/当前状态：IDLE/.test(m0)&&/累计转移 [1-9]/.test(m0), detail:{monitor:m0.slice(0,200),note:'蓝图里 fsm-monitor 没有任何连线；emit 显式目标被 canDeliverMessageToCard 过滤，日志始终 0 次'}};
+});
+await test('EFSM 边令牌状态机：写入→签收→暂停→恢复→完成→重启→签收闭环',async()=>{
+ await focusNode('efsm-idle'); const t0=await nt('efsm-idle'); const b0=await btnInfo('efsm-idle');
+ await h.clickNode('efsm-idle','▶ 写入 start 连线'); await p.sleep(900);
+ await focusNode('efsm-idle'); const t0b=await nt('efsm-idle');
+ await focusNode('efsm-running'); const tr0=await nt('efsm-running'); const br=await btnInfo('efsm-running');
+ await h.clickNode('efsm-running','✓ 签收连线进入 RUNNING'); await p.sleep(1000);
+ await focusNode('efsm-running'); const tr1=await nt('efsm-running'); const br1=await btnInfo('efsm-running');
+ await h.clickNode('efsm-running','⏸ 暂停'); await p.sleep(1000);
+ await focusNode('efsm-paused'); const tp0=await nt('efsm-paused'); const bp=await btnInfo('efsm-paused');
+ await h.clickNode('efsm-paused','✓ 签收连线进入 PAUSED'); await p.sleep(1000);
+ await focusNode('efsm-paused'); const tp1=await nt('efsm-paused'); const bp1=await btnInfo('efsm-paused');
+ await h.clickNode('efsm-paused','▶ 恢复'); await p.sleep(1000);
+ await focusNode('efsm-running'); await h.clickNode('efsm-running','✓ 签收连线进入 RUNNING'); await p.sleep(1000);
+ await focusNode('efsm-running'); const tr2=await nt('efsm-running');
+ await h.clickNode('efsm-running','✓ 完成'); await p.sleep(1000);
+ await focusNode('efsm-done'); const td0=await nt('efsm-done'); const bd=await btnInfo('efsm-done');
+ await h.clickNode('efsm-done','✓ 签收完成'); await p.sleep(1000);
+ await focusNode('efsm-done'); const td1=await nt('efsm-done');
+ await h.clickNode('efsm-done','↻ 写入 restart'); await p.sleep(1000);
+ await focusNode('efsm-idle'); const ti2=await nt('efsm-idle'); const bi2=await btnInfo('efsm-idle');
+ await h.clickNode('efsm-idle','✓ 签收连线'); await p.sleep(1000);
+ await focusNode('efsm-idle'); const ti3=await nt('efsm-idle');
+ const pass=t0.includes('当前激活')&&tr1.includes('当前激活')&&tr1.includes('来源：IDLE (start)')&&tp1.includes('当前激活')&&tp1.includes('来源：RUNNING (pause)')&&tr2.includes('当前激活')&&tr2.includes('来源：PAUSED (resume)')&&td1.includes('当前激活')&&td1.includes('来源：RUNNING (finish)')&&ti3.includes('当前激活');
+ return {pass,detail:{bIdle0:b0,idle0:t0.slice(25,160),idleAfterSend:t0b.slice(25,200),runBefore:tr0.slice(25,140),bRun0:br.slice(0,4),runAfterAccept:tr1.slice(25,180),bRun1:br1.slice(0,4),pausedBefore:tp0.slice(25,140),bPaused0:bp.slice(0,4),pausedAfter:tp1.slice(25,160),bPaused1:bp1.slice(0,4),runAfterResume:tr2.slice(25,160),doneBefore:td0.slice(25,140),bDone:bd.slice(0,4),doneAfter:td1.slice(25,160),idleAfterRestartToken:ti2.slice(25,200),bIdle2:bi2.slice(0,4),idleFinal:ti3.slice(25,200)}};
+});
+fs.writeFileSync(process.env.TEMP+'/e2e-batch3-results.json',JSON.stringify({results,errors:p.errors,bad:p.bad},null,2));
+console.log('ERR',p.errors,'BAD',p.bad.slice(0,5)); await p.close(); process.exit(0);

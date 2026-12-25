@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+const lines=fs.readFileSync('C:\\Users\\<user>\\AppData\\Local\\Microsoft\\Edge\\User Data\\DevToolsActivePort','utf8').split(/\r?\n/).map(s=>s.trim());
+const bws=new WebSocket('ws://127.0.0.1:9222'+lines[1]); await new Promise((res,rej)=>{bws.onopen=res;bws.onerror=rej;});
+let n=1; const call=(method,params={})=>new Promise(res=>{const id=n++; const h=e=>{const m=JSON.parse(e.data); if(m.id===id){bws.removeEventListener('message',h); res(m);}}; bws.addEventListener('message',h); bws.send(JSON.stringify({id,method,params}));});
+const list=await call('Target.getTargets');
+const ts=(list.result?.targetInfos||[]).filter(t=>t.type==='page'&&(t.url||'').includes('atlas-e2e-20261225'));
+console.log('closing test tabs',ts.map(t=>({id:t.targetId,url:t.url})));
+for(const t of ts) await call('Target.closeTarget',{targetId:t.targetId});
+const after=await call('Target.getTargets');
+console.log('remaining pages', (after.result?.targetInfos||[]).filter(t=>t.type==='page').map(t=>t.url.slice(0,100)));
+bws.close(); process.exit(0);

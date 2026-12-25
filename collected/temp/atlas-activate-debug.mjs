@@ -1,0 +1,14 @@
+import fs from 'node:fs';
+const lines=fs.readFileSync('C:\\Users\\<user>\\AppData\\Local\\Microsoft\\Edge\\User Data\\DevToolsActivePort','utf8').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+const browserWs='ws://127.0.0.1:9222'+lines[1];
+const bws=new WebSocket(browserWs); await new Promise((res,rej)=>{bws.onopen=res;bws.onerror=rej;});
+let seq=0; const pend=new Map(); bws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+const bsend=(method,params={})=>new Promise(res=>{const id=++seq;pend.set(id,res);bws.send(JSON.stringify({id,method,params}));});
+const list=await bsend('Target.getTargets');
+const hit=list.result.targetInfos.find(t=>t.type==='page'&&t.url.includes('atlas-e2e-fix'));
+console.log('hit',hit);
+console.log('activate',JSON.stringify(await bsend('Target.activateTarget',{targetId:hit.targetId})));
+await new Promise(r=>setTimeout(r,500));
+const info=await bsend('Target.getTargetInfo',{targetId:hit.targetId});
+console.log('info',JSON.stringify(info));
+bws.close();

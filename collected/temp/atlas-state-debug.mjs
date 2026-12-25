@@ -1,0 +1,5 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas();
+const r=await p.evalv(`(()=>{const node=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const nr=node?.getBoundingClientRect(); const tf=document.querySelector('.react-flow__viewport')?.style.transform; const rightText=[...document.querySelectorAll('aside, [class*="inspector"], [class*="Inspector"], [class*="panel"]')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({cls:e.className?.toString().slice(0,60),text:e.innerText.slice(0,120)})).slice(0,8); const closeBtns=[...document.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width>0).map(b=>({t:(b.getAttribute('title')||b.getAttribute('aria-label')||b.innerText||'').trim().slice(0,30),x:Math.round(b.getBoundingClientRect().x),y:Math.round(b.getBoundingClientRect().y)})).filter(x=>/关闭|×|✕|X/.test(x.t)).slice(0,15); return JSON.stringify({inner:[innerWidth,innerHeight],tf,nr:nr?{x:nr.x,y:nr.y,w:nr.width,h:nr.height}:null,rightText,closeBtns});})()`);
+console.log(r);
+await p.close();

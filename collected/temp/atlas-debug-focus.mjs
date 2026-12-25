@@ -1,0 +1,5 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas(); await p.sleep(500);
+const r=await p.evalv(`(()=>{const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}; const inp=document.querySelector('input[placeholder*="Chunk"]'); const zoom=[...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='放大'); const zr=zoom.getBoundingClientRect(); const cx=zr.x+zr.width/2, cy=zr.y+zr.height/2; const top=document.elementFromPoint(cx,cy); const active=document.activeElement; return JSON.stringify({hasFocus:document.hasFocus(),active:active?.tagName+' '+(active?.getAttribute?.('placeholder')||'').slice(0,30),inpVal:inp?.value,inpVis:inp?vis(inp):null,inner:[innerWidth,innerHeight],zoomRect:{x:zr.x,y:zr.y,w:zr.width,h:zr.height},zoomCenter:[cx,cy],topAtZoom:top?top.tagName+'.'+(top.className?.toString?.().slice(0,100)||''):null,tf:document.querySelector('.react-flow__viewport')?.style.transform,bodyHasLoading:/加载中|正在加载|connecting/i.test(document.body.innerText.slice(0,500))});})()`);
+console.log(r);
+await p.close();

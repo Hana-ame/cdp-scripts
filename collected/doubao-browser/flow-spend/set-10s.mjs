@@ -1,0 +1,10 @@
+import { connect, sleep } from './cdp-lib.mjs';
+const c = await connect();
+const rd = async () => c.evaluate(`(()=>{const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}; const ov=[...document.querySelectorAll('.cdk-overlay-pane')].filter(vis); return ov.map(e=>e.innerText.replace(/\\n+/g,' | ')).join(' ## ').slice(-250);})()`);
+await c.evaluate(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='设置触发器'); b.click(); return 'ok';})()`);
+await sleep(700);
+console.log('panel:', await rd());
+await c.evaluate(`(()=>{const inp=document.querySelector('mat-slider input[type=range]'); const setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set; setter.call(inp, '7'); inp.dispatchEvent(new Event('input',{bubbles:true})); inp.dispatchEvent(new Event('change',{bubbles:true})); return inp.value;})()`);
+await sleep(500);
+console.log('after slider v=7:', await rd());
+c.close();

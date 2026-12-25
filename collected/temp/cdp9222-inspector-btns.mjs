@@ -1,0 +1,7 @@
+import {openPage} from './cdp9222-lib.mjs'; import {attach} from './e2e-helpers.mjs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:8500,reuseUrl:'atlas-e2e-20261225'}); const h=attach(p);
+await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.title||'').startsWith('定位')||b.getAttribute('aria-label')==='定位'); if(b)b.click();})()`); await p.sleep(500);
+await p.evalv(`(()=>{const e=document.querySelector('input[placeholder*="搜节点标题"]'); if(!e)return false; const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; s.call(e,'demo-slider-node'); e.dispatchEvent(new Event('input',{bubbles:true})); return true;})()`); await p.sleep(700);
+await p.evalv(`(()=>{const rows=[...document.querySelectorAll('button')].filter(b=>b.querySelector('.truncate.text-xs.font-semibold')); if(rows.length)rows[0].click(); return rows.length;})()`); await p.sleep(1800);
+const r=await p.evalv(`(()=>{const all=[...document.querySelectorAll('button')].filter(b=>{const r=b.getBoundingClientRect();return r.x>850&&r.width>0&&r.height>0;}); return all.slice(0,40).map(b=>{const r=b.getBoundingClientRect();return {t:(b.innerText||'').trim().replace(/\\s+/g,' ').slice(0,20),title:(b.title||b.getAttribute('aria-label')||'').slice(0,40),x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};});})()`);
+console.log(JSON.stringify(r,null,1)); await p.close(); process.exit(0);

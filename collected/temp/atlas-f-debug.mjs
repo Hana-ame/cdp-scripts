@@ -1,0 +1,13 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const tf=async()=>await p.evalv(`document.querySelector('.react-flow__viewport')?.style.transform`);
+console.log('tf0',await tf());
+const z=JSON.parse(await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('title')||'')==='放大'); const r=b.getBoundingClientRect(); return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2});})()`));
+await p.clickAt(z.x,z.y); await sleep(600); console.log('tfZoom',await tf());
+await p.evalv(`window.__keys=[]; window.addEventListener('keydown',e=>window.__keys.push({key:e.key,code:e.code,prevented:e.defaultPrevented,target:e.target?.tagName}),false); document.activeElement?.blur?.();`);
+await p.key('f','KeyF'); await sleep(900);
+console.log('afterF',await tf(), await p.evalv(`JSON.stringify(window.__keys)`));
+await p.clickAt(z.x,z.y); await sleep(600); console.log('tfZoom2',await tf());
+await p.evalv(`document.activeElement?.blur?.()`); await p.key('0','Digit0'); await sleep(900);
+console.log('after0',await tf(), await p.evalv(`JSON.stringify(window.__keys)`));
+await p.close();

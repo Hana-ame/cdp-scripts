@@ -1,0 +1,5 @@
+const ws = new WebSocket('ws://127.0.0.1:9222/devtools/page/<TARGET_ID>');
+const expr = `(() => { const t=document.body.innerText; const i=t.lastIndexOf('Gemini said'); if(i<0) return JSON.stringify({vis:document.visibilityState,len:0,tail:t.slice(-500)}); let s=t.slice(i+11); const j=s.indexOf('\\nNeon\\n'); if(j>=0) s=s.slice(0,j); s=s.replace(/^\\s+/, '').trim(); return JSON.stringify({vis:document.visibilityState,len:s.length,text:s,tail:t.slice(-200)}); })()`;
+ws.onopen = () => ws.send(JSON.stringify({id:1, method:'Runtime.evaluate', params:{expression:expr, returnByValue:true}}));
+ws.onmessage = (ev) => { const m=JSON.parse(ev.data); if(m.id===1){ const o=JSON.parse(m.result.result.value); console.log('vis',o.vis,'len',o.len); console.log(o.text); if(o.len===0) console.log('TAIL', o.tail); ws.close(); process.exit(0);} };
+ws.onerror=()=>process.exit(1); setTimeout(()=>process.exit(2),20000);

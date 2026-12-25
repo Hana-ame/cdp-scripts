@@ -1,0 +1,15 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map(); ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq;pend.set(i,res);ws.send(JSON.stringify({id:i,method,params}));});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ev=async expr=>{const r=await send('Runtime.evaluate',{expression:expr,returnByValue:true,awaitPromise:true}); if(r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0,300)); return r.result?.result?.value;};
+await send('Page.bringToFront');
+console.log('PANEL BEFORE', await ev(`(()=>{const p=document.querySelector('#tm-opt-github-panel'); return p?p.innerText.slice(0,300):null;})()`));
+const res=await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.innerText||'').trim()==='导入 GitHub'); if(!b)return 'no-button'; const r=b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,clientX:r.x+r.width/2,clientY:r.y+r.height/2})); return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2});})()`);
+console.log('DISPATCHED',res);
+await sleep(700);
+console.log('PANEL AFTER JS', await ev(`(()=>{const p=document.querySelector('#tm-opt-github-panel'); return p?p.innerText.slice(0,500):'none';})()`));
+console.log('DIALOG AFTER', await ev(`(()=>{const d=document.querySelector('[role=dialog]'); return d?d.innerText.slice(0,200):'none';})()`));
+ws.close();

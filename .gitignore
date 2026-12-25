@@ -1,0 +1,8 @@
+node_modules/
+.env
+*.log
+.DS_Store
+Thumbs.db
+# 本地敏感词表（只在本机存在，绝不提交）
+.sensitive-words.txt
+.sensitive-words.local.txt

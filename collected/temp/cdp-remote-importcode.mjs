@@ -1,0 +1,15 @@
+const targetId = process.argv[2];
+const ws = new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let id = 0; const pending = new Map();
+ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
+ws.onerror = e => { console.error('WS ERROR', e.message || e); process.exit(1); };
+await new Promise((res) => { ws.onopen = res; });
+const send = (method, params={}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({id:i, method, params})); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ev = async expr => (await send('Runtime.evaluate', {expression: expr, returnByValue: true, awaitPromise: true})).result?.result?.value;
+await send('Page.bringToFront');
+const r = await ev(`(()=>{const b=[...document.querySelectorAll('[role=menuitem],.lm-menu-item-theme,.cdk-overlay-container button')].find(e=>(e.innerText||'').trim()==='导入代码'); if(!b)return 'no'; b.click(); return 'ok';})()`);
+console.log('click', r);
+await sleep(1500);
+console.log(await ev(`(()=>{const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'}; const dialogs=[...document.querySelectorAll('[role=dialog],dialog,.cdk-overlay-container *')].filter(e=>vis(e)&&((e.innerText||'').trim().length>0)).map(e=>(e.innerText||'').trim()).filter(x=>x.length<3000).slice(0,8); const inputs=[...document.querySelectorAll('input,textarea')].filter(vis).map(e=>({ph:e.placeholder||e.getAttribute('aria-label')||'',val:e.value||'',type:e.type})); return JSON.stringify({dialogs,inputs,bodyTail:document.body.innerText.slice(-800)});})()`));
+ws.close();

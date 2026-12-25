@@ -1,0 +1,11 @@
+import { connect, sleep } from './cdp-lib.mjs';
+const c = await connect();
+const collect = async () => c.evaluate(`(()=>{ const tiles=[...document.querySelectorAll('flow-grid-tile-container')].map(t=>({label:t.getAttribute('aria-label'), hasVideo:!!t.querySelector('video'), img:(t.querySelector('img')?.src||'').slice(0,60), txt:t.innerText.replace(/\\n+/g,' | ').slice(0,80), bad:/失败|错误|重试|不符合|违规/.test(t.innerText)})); return JSON.stringify(tiles); })()`);
+const s1 = JSON.parse(await collect());
+console.log('at top: tiles', s1.length, 'videos', s1.filter(t=>t.hasVideo).length, 'bad', s1.filter(t=>t.bad).length);
+await c.evaluate(`(()=>{const vp=document.querySelector('.cdk-virtual-scroll-viewport'); vp.scrollTop = vp.scrollHeight; return vp.scrollTop;})()`);
+await sleep(1500);
+const s2 = JSON.parse(await collect());
+console.log('at bottom: tiles', s2.length, 'videos', s2.filter(t=>t.hasVideo).length, 'bad', s2.filter(t=>t.bad).length);
+console.log(JSON.stringify(s2.map(t=>({l:t.label.slice(0,20), v:t.hasVideo, txt:t.txt}))));
+c.close();

@@ -1,0 +1,10 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map(); ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((res,rej)=>{ws.onopen=res; ws.onerror=rej;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq; pend.set(i,res); ws.send(JSON.stringify({id:i,method,params}));});
+const click=await send('Runtime.evaluate',{expression:`(()=>{const a=[...document.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')==='/app/<CHAT_ID>'); if(!a) return 'no-link'; a.click(); return 'clicked';})()`,returnByValue:true});
+console.log('CLICK', click.result?.result?.value);
+await new Promise(r=>setTimeout(r,6000));
+const r=await send('Runtime.evaluate',{expression:`(()=>{const m=document.querySelector('main')||document.body; const t=m.innerText; return JSON.stringify({href:location.href,title:document.title,len:t.length,tail:t.slice(-2600),thinking:/正在深入思考|正在思考|Gemini 正在/.test(t)});})()`,returnByValue:true});
+console.log(r.result?.result?.value); ws.close();

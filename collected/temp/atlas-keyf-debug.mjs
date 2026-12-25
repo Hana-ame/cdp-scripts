@@ -1,0 +1,15 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+await p.evalv(`window.__keys=[]; window.addEventListener('keydown',e=>window.__keys.push({key:e.key,code:e.code,prevented:e.defaultPrevented,target:e.target?.tagName}),true); document.activeElement?.blur?.();`);
+await p.send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'f',code:'KeyF',windowsVirtualKeyCode:70,nativeVirtualKeyCode:70,text:'f'});
+await p.send('Input.dispatchKeyEvent',{type:'keyUp',key:'f',code:'KeyF',windowsVirtualKeyCode:70,nativeVirtualKeyCode:70});
+await sleep(400); console.log('rawF',await p.evalv(`JSON.stringify(window.__keys)`));
+await p.evalv(`window.__keys=[];`);
+await p.send('Input.dispatchKeyEvent',{type:'keyDown',key:'g',code:'KeyG',windowsVirtualKeyCode:71,nativeVirtualKeyCode:71,text:'g'});
+await p.send('Input.dispatchKeyEvent',{type:'keyUp',key:'g',code:'KeyG',windowsVirtualKeyCode:71,nativeVirtualKeyCode:71});
+await sleep(400); console.log('keyG',await p.evalv(`JSON.stringify(window.__keys)`));
+await p.evalv(`window.__keys=[];`);
+await p.send('Input.dispatchKeyEvent',{type:'keyDown',key:'F',code:'KeyF',windowsVirtualKeyCode:70,nativeVirtualKeyCode:70,text:'F'});
+await p.send('Input.dispatchKeyEvent',{type:'keyUp',key:'F',code:'KeyF',windowsVirtualKeyCode:70,nativeVirtualKeyCode:70});
+await sleep(400); console.log('upperF',await p.evalv(`JSON.stringify(window.__keys)`));
+await p.close();

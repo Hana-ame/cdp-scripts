@@ -1,0 +1,12 @@
+import {openPage} from './cdp9222-lib.mjs';
+import {attach} from './e2e-helpers.mjs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:9000});
+const h=attach(p);
+console.log('init scale',await p.evalv(`document.querySelector('.react-flow__viewport').style.transform`),'nodes',await p.evalv(`document.querySelectorAll('.react-flow__node').length`));
+const ok=await h.focus('demo-slider-node'); console.log('focus ok',ok);
+console.log('scale',await p.evalv(`document.querySelector('.react-flow__viewport').style.transform`));
+console.log('TEXT', (await h.nodeText('demo-slider-node'))?.replace(/\n+/g,' | ').slice(0,300));
+await p.sleep(4000);
+console.log('TEXT2', (await h.nodeText('demo-slider-node'))?.replace(/\n+/g,' | ').slice(0,300));
+console.log('ERR',p.errors,'BAD',p.bad.slice(0,3));
+await p.close(); process.exit(0);

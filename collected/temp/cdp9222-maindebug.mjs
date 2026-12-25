@@ -1,0 +1,10 @@
+import {openPage} from './cdp9222-lib.mjs';
+import {attach} from './e2e-helpers.mjs';
+const p=await openPage('http://localhost:8787/',{wait:9000});
+const h=attach(p);
+console.log('fit',await h.clickTitle('适配视图')); await p.sleep(1500);
+console.log('scale',await p.evalv(`document.querySelector('.react-flow__viewport').style.transform`),'nodes',await p.evalv(`document.querySelectorAll('.react-flow__node').length`));
+console.log('slider', (await h.nodeText('demo-slider-node'))?.replace(/\n+/g,' | ').slice(0,240));
+console.log('fanin', (await h.nodeText('sem-fanin'))?.replace(/\n+/g,' | ').slice(0,180));
+console.log('ERR',p.errors,'BAD',p.bad.slice(0,5));
+await p.close(); process.exit(0);

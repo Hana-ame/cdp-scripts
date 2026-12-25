@@ -1,0 +1,22 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas();
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+const out={};
+const counts=async()=>JSON.parse(await p.evalv(`fetch('/api/rooms/atlas-e2e-fix-20261225/agent/state?full=1').then(r=>r.text()).then(t=>{const d=JSON.parse(t);return JSON.stringify({nodes:Object.keys(d.blueprint.nodes).length,edges:Object.keys(d.blueprint.edges).length,rev:d.revision});})`));
+await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='关闭编辑面板'&&b.getBoundingClientRect().width>0); if(b)b.click();})()`); await sleep(700);
+out.nodeBeforeClose=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const r=n.getBoundingClientRect(); return JSON.stringify({x:r.x,y:r.y,w:r.width,h:r.height});})()`));
+// click near top-left padding avoid buttons inside node? maybe node header; find a non-button point inside node near bottom empty area
+const nr=out.nodeBeforeClose;
+const px=nr.x+nr.w*0.5, py=nr.y+nr.h*0.25;
+out.click=[px,py];
+out.elementTop=await p.evalv(`(()=>{const e=document.elementFromPoint(${px},${py}); return e?e.tagName+'.'+(e.className?.toString?.()||'').slice(0,80):'none';})()`);
+await p.clickAt(px,py); await sleep(600);
+out.selected=await p.evalv(`JSON.stringify([...document.querySelectorAll('.react-flow__node.selected')].map(n=>n.getAttribute('data-id')).slice(0,10))`);
+out.inspectorOpen=await p.evalv(`!![...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='关闭编辑面板'&&b.getBoundingClientRect().width>0)`);
+out.before=await counts();
+await p.evalv(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'d',code:'KeyD',ctrlKey:true,bubbles:true,cancelable:true}))`); await sleep(800);
+out.after=await counts();
+out.status=await p.evalv(`document.body.innerText.match(/已整体复制[^\\n]*/)?.[0]||null`);
+out.selectedAfter=await p.evalv(`JSON.stringify([...document.querySelectorAll('.react-flow__node.selected')].map(n=>n.getAttribute('data-id')).slice(0,10))`);
+console.log(JSON.stringify(out,null,2));
+await p.close();

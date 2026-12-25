@@ -1,0 +1,52 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas();
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+const out={};
+const poll=async(fnExpr,ms=4000,step=150)=>{const t=Date.now(); while(Date.now()-t<ms){if(await p.evalv(fnExpr)) return true; await sleep(step);} return false;};
+try{
+  out.url=await p.evalv('location.href');
+  out.script=await p.evalv(`JSON.stringify([...document.scripts].map(s=>s.src).filter(Boolean).slice(-3))`);
+  out.mockBanner=await p.evalv(`document.body.innerText.includes('静态演示模式')||document.body.innerText.includes('检测不到后端')`);
+  // close search modal if present via X
+  await p.evalv(`(()=>{const inp=document.querySelector('input[placeholder*="Chunk"]'); if(!inp)return; let el=inp; for(let i=0;i<6&&el;i++){el=el.parentElement; const bx=[...el.querySelectorAll('button')].find(b=>b.querySelector('svg.lucide-x')||b.querySelector('.lucide-x')); if(bx){bx.click();return;}}})()`);
+  await sleep(500);
+  const getCounts=async()=>JSON.parse(await p.evalv(`fetch('/api/rooms/atlas-e2e-fix-20261225/agent/state?full=1').then(r=>r.text()).then(t=>{const d=JSON.parse(t);return JSON.stringify({nodes:Object.keys(d.blueprint.nodes).length,edges:Object.keys(d.blueprint.edges).length,rev:d.revision});})`));
+  const tf=async()=>await p.evalv(`document.querySelector('.react-flow__viewport')?.style.transform`);
+  const synthKey=(key,code,opts={})=>p.evalv(`window.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},code:${JSON.stringify(code)},bubbles:true,cancelable:true,...${JSON.stringify(opts)}}))`);
+  out.before=await getCounts();
+  const z=JSON.parse(await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('title')||'')==='放大'); const r=b.getBoundingClientRect(); return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2});})()`));
+  out.tfStart=await tf();
+  await p.clickAt(z.x,z.y); await sleep(600);
+  out.afterZoom=await tf();
+  await p.evalv(`document.activeElement?.blur?.()`);
+  await p.key('f','KeyF'); await sleep(800);
+  out.afterRealF=await tf();
+  await p.clickAt(z.x,z.y); await sleep(600);
+  out.afterZoom2=await tf();
+  await p.evalv(`document.activeElement?.blur?.()`);
+  await p.key('0','Digit0'); await sleep(800);
+  out.afterReal0=await tf();
+  // open search (synthetic window keydown) and wait for lazy modal input
+  await synthKey('k','KeyK',{ctrlKey:true});
+  out.searchOpen=await poll(`(()=>{const e=[...document.querySelectorAll('input')].find(e=>(e.placeholder||'').includes('Chunk 坐标')&&e.getBoundingClientRect().width>0); if(e){e.focus(); return true;} return false;})()`,3000);
+  await p.typeText('demo-image-node'); await sleep(800);
+  await p.key('Enter','Enter');
+  out.searchClosed=await poll(`!(()=>{const e=[...document.querySelectorAll('input')].find(e=>(e.placeholder||'').includes('Chunk 坐标')&&e.getBoundingClientRect().width>0); return !!e;})()`,3000);
+  await sleep(1200);
+  out.jump=await p.evalv(`(()=>{const node=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const r=node?.getBoundingClientRect(); const close=[...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='关闭编辑面板'&&b.getBoundingClientRect().width>0); return JSON.stringify({nodeRect:r?{x:r.x,y:r.y,w:r.width,h:r.height}:null,inspectorOpen:!!close});})()`);
+  await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='关闭编辑面板'&&b.getBoundingClientRect().width>0); if(b)b.click();})()`); await sleep(600);
+  const nr=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const r=n.getBoundingClientRect(); return JSON.stringify({x:r.x,y:r.y,w:r.width,h:r.height});})()`));
+  out.nodeRect=nr;
+  await p.clickAt(nr.x+nr.w*0.5, nr.y+nr.h*0.25); await sleep(700);
+  out.selected=await p.evalv(`JSON.stringify([...document.querySelectorAll('.react-flow__node.selected')].map(n=>n.getAttribute('data-id')).slice(0,10))`);
+  out.beforeDup=await getCounts();
+  await synthKey('d','KeyD',{ctrlKey:true}); await sleep(1100);
+  out.afterDup=await getCounts();
+  out.dupStatus=await p.evalv(`document.body.innerText.match(/已整体复制[^\\n]*/)?.[0]||null`);
+  out.selectedAfterDup=await p.evalv(`JSON.stringify([...document.querySelectorAll('.react-flow__node.selected')].map(n=>n.getAttribute('data-id')).slice(0,10))`);
+  await synthKey('z','KeyZ',{ctrlKey:true}); await sleep(1100);
+  out.afterUndo=await getCounts();
+  out.errors=p.errors; out.bad=p.bad.slice(0,5);
+  console.log(JSON.stringify(out,null,2));
+}catch(e){console.log('ERR',e.stack||e); console.log(JSON.stringify(out,null,2));}
+await p.close();

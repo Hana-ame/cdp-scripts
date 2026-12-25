@@ -1,0 +1,10 @@
+import {openPage} from './cdp9222-lib.mjs';
+import {attach} from './e2e-helpers.mjs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:9000});
+const h=attach(p);
+console.log('authui',await p.evalv(`document.body.innerText.includes('只读访客')?'只读访客':'not-guest'`));
+await h.clickTitle('适配视图'); await p.sleep(4500);
+console.log('slider@fit', (await h.nodeText('demo-slider-node'))?.slice(0,200).replace(/\n+/g,' | '));
+await h.focus('sem-source'); console.log('sem@focus', (await h.nodeText('sem-source'))?.replace(/\n+/g,' | ').slice(0,260));
+await h.focus('demo-pad2d-node'); console.log('pad@focus', (await h.nodeText('demo-pad2d-node'))?.replace(/\n+/g,' | ').slice(0,260));
+await p.close(); process.exit(0);

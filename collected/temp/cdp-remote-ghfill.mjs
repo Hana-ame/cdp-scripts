@@ -1,0 +1,24 @@
+const targetId = process.argv[2];
+const githubUrl = process.argv[3];
+const ws = new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let id = 0; const pending = new Map();
+ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
+ws.onerror = e => { console.error('WS ERROR', e.message || e); process.exit(1); };
+await new Promise((res) => { ws.onopen = res; });
+const send = (method, params={}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({id:i, method, params})); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ev = async expr => {
+  const r = await send('Runtime.evaluate', {expression: expr, returnByValue: true, awaitPromise: true});
+  if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text);
+  return r.result?.result?.value;
+};
+await send('Page.bringToFront');
+await ev(`(()=>{const b=document.querySelector('button[aria-label="取消代码导入"]'); if(b)b.click(); return 'ok';})()`);
+await sleep(400);
+await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>(x.textContent||'').trim()==='导入 GitHub'); if(!b)return 'no-btn'; b.click(); return 'clicked';})()`);
+await sleep(700);
+const filled = await ev(`(()=>{const ta=document.querySelector('#tm-opt-github-panel textarea'); if(!ta)return 'no-panel'; const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set; set.call(ta, ${JSON.stringify(githubUrl)}); ta.dispatchEvent(new Event('input',{bubbles:true})); return 'filled';})()`);
+console.log('fill', filled);
+await sleep(1200);
+console.log(await ev(`(()=>{const p=document.querySelector('#tm-opt-github-panel'); return p?JSON.stringify({preview:p.querySelector('.tm-opt-gh-preview')?.innerText, check:p.querySelector('input[type=checkbox]')?.checked, btnDisabled:p.querySelector('.tm-opt-primary')?.disabled, btnText:p.querySelector('.tm-opt-primary')?.innerText, val:p.querySelector('textarea')?.value}):'no-panel';})()`));
+ws.close();

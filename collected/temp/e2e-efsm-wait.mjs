@@ -1,0 +1,12 @@
+import {openPage} from './cdp9222-lib.mjs'; import {attach} from './e2e-helpers.mjs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:9000,reuseUrl:'atlas-e2e-20261225'}); await p.send('Page.bringToFront'); await p.sleep(300); const h=attach(p);
+const nt=async(id)=>(await h.nodeText(id))?.replace(/\n+/g,' | ').slice(0,220)||'';
+await h.focus('efsm-idle'); await p.sleep(300); await h.closeInspector(); await p.sleep(300);
+console.log('idle',await nt('efsm-idle'));
+await h.clickNode('efsm-idle','▶ 写入 start 连线'); await p.sleep(5000); console.log('idleAfter',await nt('efsm-idle'));
+await h.focus('efsm-running'); await p.sleep(300); await h.closeInspector(); await p.sleep(500);
+console.log('runBefore',await nt('efsm-running'));
+const r=await h.clickNode('efsm-running','✓ 签收连线进入 RUNNING'); console.log('clicked rect',r.x,r.y); await p.sleep(7000);
+console.log('runAfter',await nt('efsm-running'));
+const rv=await p.evalv(`(async()=>{const db=await new Promise((res,rej)=>{const r=indexedDB.open('atlas-hybrid-canvas-db',2);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}); return await new Promise(res=>{const q=db.transaction('kv','readonly').objectStore('kv').get('atlas-hybrid-local-overlay-v1:room:atlas-e2e-20261225');q.onsuccess=()=>{const o=q.result||{}; res({edge:o.edgeRuntime, run:o.runtimeVars['efsm-running'], idle:o.runtimeVars['efsm-idle']});};});})()`);
+console.log('edgeRuntime',JSON.stringify(rv.edge)); console.log('runVars keys',Object.keys(rv.run||{}), JSON.stringify(rv.run).slice(0,300)); console.log('errors',p.errors); await p.close(); process.exit(0);

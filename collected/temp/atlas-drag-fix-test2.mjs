@@ -1,0 +1,31 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const out={};
+try{
+  await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.getAttribute('title')==='关闭编辑面板'&&b.getBoundingClientRect().width>0); if(b)b.click();})()`); await sleep(400);
+  const nr=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const r=n.getBoundingClientRect(); return JSON.stringify({x:r.x,y:r.y,w:r.width,h:r.height});})()`));
+  out.initialRect=nr;
+  out.initialStyle=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const cs=getComputedStyle(n); return JSON.stringify({cls:n.className,td:cs.transitionDuration});})()`));
+  const pressX=nr.x+nr.w*0.5, pressY=nr.y+20;
+  await p.mouse('mouseMoved',pressX,pressY,{button:'none'});
+  await p.mouse('mousePressed',pressX,pressY);
+  await sleep(80);
+  await p.mouse('mouseMoved',pressX+15,pressY+10,{buttons:1});
+  await sleep(40);
+  out.during1=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const cs=getComputedStyle(n); const r=n.getBoundingClientRect(); return JSON.stringify({cls:n.className,td:cs.transitionDuration,x:r.x,y:r.y});})()`));
+  await p.mouse('mouseMoved',pressX+60,pressY+40,{buttons:1});
+  await sleep(40);
+  out.during2=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const cs=getComputedStyle(n); const r=n.getBoundingClientRect(); return JSON.stringify({cls:n.className,td:cs.transitionDuration,x:r.x,y:r.y});})()`));
+  await sleep(400);
+  out.during2Held=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const r=n.getBoundingClientRect(); return JSON.stringify({x:r.x,y:r.y});})()`));
+  await p.mouse('mouseReleased',pressX+60,pressY+40);
+  await sleep(100);
+  out.afterRelease=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const cs=getComputedStyle(n); const r=n.getBoundingClientRect(); return JSON.stringify({cls:n.className,td:cs.transitionDuration,x:r.x,y:r.y});})()`));
+  await sleep(600);
+  out.afterRelease600=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const r=n.getBoundingClientRect(); return JSON.stringify({x:r.x,y:r.y});})()`));
+  await p.evalv(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'z',code:'KeyZ',ctrlKey:true,bubbles:true,cancelable:true}))`); await sleep(900);
+  out.afterUndo=JSON.parse(await p.evalv(`(()=>{const n=document.querySelector('.react-flow__node[data-id="demo-image-node"]'); const cs=getComputedStyle(n); const r=n.getBoundingClientRect(); return JSON.stringify({cls:n.className,td:cs.transitionDuration,x:r.x,y:r.y});})()`));
+  out.errs=p.errors.slice(-3);
+}catch(e){out.err=e.stack||String(e);}
+console.log(JSON.stringify(out,null,2));
+await p.close();

@@ -1,0 +1,13 @@
+import {openPage} from './cdp9222-lib.mjs';
+import {attach} from './e2e-helpers.mjs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:9500});
+const h=attach(p);
+console.log('before zoom',await p.evalv(`document.querySelector('.react-flow__viewport').style.transform`));
+await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.title||'').startsWith('定位')); if(b)b.click();})()`); await p.sleep(400);
+console.log('modal?',await p.evalv(`!!document.querySelector('input[placeholder*="搜节点标题"]')`),'active',await p.evalv(`document.activeElement?.tagName+' '+(document.activeElement?.placeholder||'')`));
+await p.typeText('sem-source'); await p.sleep(800);
+console.log('query',await p.evalv(`document.querySelector('input[placeholder*="搜节点标题"]')?.value`), 'matches',await p.evalv(`[...document.querySelectorAll('div.truncate.text-xs.font-semibold')].map(e=>e.innerText).slice(0,5)`));
+await p.key('Enter','Enter'); await p.sleep(3000);
+console.log('after zoom',await p.evalv(`document.querySelector('.react-flow__viewport').style.transform`),'inspector?',await p.evalv(`document.body.innerText.includes('复制 JSON')`));
+console.log('node text',await h.nodeText('sem-source'));
+await p.close(); process.exit(0);

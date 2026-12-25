@@ -1,0 +1,12 @@
+import { attachAtlas } from './atlas-attach.mjs';
+const p=await attachAtlas();
+const tf=async()=>await p.evalv(`document.querySelector('.react-flow__viewport')?.style.transform`);
+console.log('tf0',await tf());
+const b=await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('title')||'')==='放大'); if(!b)return 'none'; const r=b.getBoundingClientRect(); return JSON.stringify({dis:b.disabled,aria:b.getAttribute('aria-label'),x:r.x,y:r.y,w:r.width,h:r.height,top:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.tagName,topCls:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.className?.slice?.(0,80)});})()`);
+console.log('btn',b);
+const pt=JSON.parse(b); await p.clickAt(pt.x+pt.w/2,pt.y+pt.h/2); await p.sleep(500); console.log('tf1',await tf());
+await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('title')||'')==='放大'); b.click();})()`); await p.sleep(500); console.log('tf2',await tf());
+const fit=await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('title')||'').includes('适配视图')); if(!b)return 'none'; const r=b.getBoundingClientRect(); b.click(); return JSON.stringify({x:r.x,y:r.y});})()`);
+console.log('fit',fit); await p.sleep(700); console.log('tf3',await tf());
+await p.evalv(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'0',code:'Digit0',bubbles:true,cancelable:true}))`); await p.sleep(500); console.log('tf4',await tf());
+await p.close();

@@ -1,0 +1,16 @@
+const targetId = process.argv[2];
+const ws = new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let id = 0; const pending = new Map();
+ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
+ws.onerror = e => { console.error('WS ERROR', e.message || e); process.exit(1); };
+await new Promise((res) => { ws.onopen = res; });
+const send = (method, params={}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({id:i, method, params})); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ev = async expr => (await send('Runtime.evaluate', {expression: expr, returnByValue: true})).result?.result?.value;
+await send('Page.bringToFront');
+await ev(`(()=>{const b=document.querySelector('#tm-opt-github-panel .tm-opt-panel-header button'); if(b)b.click(); return 'closed';})()`);
+await sleep(300);
+await ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>(x.getAttribute('aria-label')||'')==='上传和工具'); if(b)b.click(); return b?'clicked':'no-btn';})()`);
+await sleep(800);
+console.log(await ev(`JSON.stringify([...document.querySelectorAll('[role=menuitem],button.mat-mdc-list-item,.more-upload-button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}).map(e=>({t:(e.innerText||'').trim().slice(0,80),aria:e.getAttribute('aria-label')||'',cls:e.className.toString().slice(0,60)})))`));
+ws.close();

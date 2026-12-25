@@ -1,0 +1,13 @@
+const list=await (await fetch('http://127.0.0.1:19222/json/list')).json();
+const t=list.find(x=>x.type==='page'&&x.url.includes('gemini.google.com'));
+console.log('TARGET',t&&t.id,t&&t.url);
+const ws=new WebSocket(`ws://127.0.0.1:19222/devtools/page/${t.id}`);
+let seq=0; const pend=new Map(); ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}}; await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq;pend.set(i,res);ws.send(JSON.stringify({id:i,method,params}));});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ev=async expr=>{const r=await send('Runtime.evaluate',{expression:expr,returnByValue:true,awaitPromise:true}); if(r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0,200)); return r.result?.result?.value;};
+await send('Runtime.enable'); await send('Page.bringToFront');
+await send('Page.navigate',{url:'https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Fgemini.google.com%2Fapp%2F<CHAT_ID>&service=oz'});
+await sleep(5000);
+console.log(await ev(`JSON.stringify({url:location.href,title:document.title,body:document.body.innerText.slice(0,1200),inputs:[...document.querySelectorAll('input')].map(i=>({type:i.type,name:i.name,id:i.id,ph:i.placeholder,val:i.value,vis:i.getBoundingClientRect().width>0})),buttons:[...document.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width>0).map(b=>(b.innerText||b.getAttribute('aria-label')||'').trim()).slice(0,20)})`));
+ws.close();

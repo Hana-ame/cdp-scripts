@@ -1,0 +1,8 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map(); ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq;pend.set(i,res);ws.send(JSON.stringify({id:i,method,params}));});
+const ev=async expr=>{const r=await send('Runtime.evaluate',{expression:expr,returnByValue:true,awaitPromise:true}); return r.result?.result?.value;};
+console.log(await ev(`(()=>{const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}; const dlg=document.querySelector('[role=dialog]'); const btns=[...document.querySelectorAll('button')].filter(vis).map(b=>({t:(b.innerText||b.getAttribute('aria-label')||'').trim().slice(0,40),dis:b.disabled,cls:b.className.slice(0,80)})); const inputs=[...document.querySelectorAll('input,textarea')].filter(vis).map(e=>({ph:e.placeholder||e.getAttribute('aria-label')||'',v:e.value.slice(0,120),dis:e.disabled})); const links=[...document.querySelectorAll('a')].filter(vis).map(a=>(a.innerText||'').trim().slice(0,80)).filter(t=>/github|导入|zip|下载/i.test(t)); const dialogs=[...document.querySelectorAll('[role=dialog],dialog')].filter(vis).map(d=>({txt:(d.innerText||'').slice(0,500),html:d.innerHTML.slice(0,800)})); return JSON.stringify({dlg:dlg?dlg.innerText.slice(0,600):null,btns,inputs,links,dialogs,bodyTail:document.body.innerText.slice(-500)},null,2);})()`));
+ws.close();

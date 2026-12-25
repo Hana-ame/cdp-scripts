@@ -1,0 +1,13 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map(); ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((res,rej)=>{ws.onopen=res; ws.onerror=rej;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq; pend.set(i,res); ws.send(JSON.stringify({id:i,method,params}));});
+const hook=await send('Runtime.evaluate',{expression:`(()=>{ if(!window.__capInit){ window.__capInit=true; window.__cap=[]; const oc=URL.createObjectURL; URL.createObjectURL=function(b){ let u=''; try{u=oc.call(URL,b);}catch(e){u='ERR:'+e.message;} window.__cap.push({kind:'blob',url:u,size:b?.size,type:b?.type,blob:b}); return u; }; const ock=HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click=function(){ window.__cap.push({kind:'click',href:this.href,download:this.download}); return ock.apply(this,arguments); }; const of=window.fetch; window.fetch=function(...a){ window.__cap.push({kind:'fetch',url:String(a[0]).slice(0,200)}); return of.apply(this,a); }; } return 'hooked';})()`,returnByValue:true});
+console.log('HOOK',hook.result?.result?.value);
+const r=await send('Runtime.evaluate',{expression:`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||'').includes('94a0df7-fixed')&&(b.getAttribute('aria-label')||'').startsWith('下载')); if(!b)return 'no-btn'; b.click(); return 'clicked';})()`,returnByValue:true});
+console.log('CLICK', r.result?.result?.value);
+await new Promise(r=>setTimeout(r,4000));
+const info=await send('Runtime.evaluate',{expression:`JSON.stringify((window.__cap||[]).map(x=>({kind:x.kind,url:(x.url||x.href||'').slice(0,180),size:x.size,type:x.type,download:x.download})))`,returnByValue:true});
+console.log('CAP', info.result?.result?.value);
+ws.close();

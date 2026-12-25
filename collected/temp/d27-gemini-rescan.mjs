@@ -1,0 +1,10 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map(); ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq;pend.set(i,res);ws.send(JSON.stringify({id:i,method,params}));});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ev=async expr=>{const r=await send('Runtime.evaluate',{expression:expr,returnByValue:true,awaitPromise:true}); return r.result?.result?.value;};
+await send('Page.bringToFront'); await send('Page.reload',{ignoreCache:true}); await sleep(9000);
+console.log(await ev(`(()=>{const t=document.body.innerText; const ql=[...document.querySelectorAll('.ql-editor,[contenteditable="true"]')].map(e=>({cls:e.className,ph:e.getAttribute('data-placeholder')||'',txt:(e.innerText||'').slice(0,120),vis:e.getBoundingClientRect().width>0})); const btns=[...document.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width>0).map(b=>(b.innerText||b.getAttribute('aria-label')||'').trim()).filter(Boolean).slice(0,60); return JSON.stringify({url:location.href,title:document.title,len:t.length,tail:t.slice(-1200),ql,btns},null,2);})()`));
+ws.close();

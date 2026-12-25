@@ -1,0 +1,8 @@
+tests/tmp/
+*.png
+__pycache__/
+node_modules/
+.venv/
+build/
+dist/
+*.spec

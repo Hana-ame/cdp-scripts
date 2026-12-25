@@ -1,0 +1,12 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map(); ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((res,rej)=>{ws.onopen=res; ws.onerror=rej;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq; pend.set(i,res); ws.send(JSON.stringify({id:i,method,params}));});
+await send('Runtime.evaluate',{expression:`(()=>{ window.__cap=[]; const of=window.fetch; window.fetch=function(...a){ const req=a[0]; window.__cap.push({type:Object.prototype.toString.call(req), ctor:req&&req.constructor&&req.constructor.name, url:req&&req.url, method:req&&req.method, str:String(req), keys:req&&typeof req==='object'?Object.keys(req):[], hasClone:!!(req&&req.clone)}); return of.apply(this,a); }; return 'hooked3';})()`,returnByValue:true});
+const r=await send('Runtime.evaluate',{expression:`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||'').includes('94a0df7-fixed')&&(b.getAttribute('aria-label')||'').startsWith('下载')); if(!b)return 'no-btn'; b.click(); return 'clicked';})()`,returnByValue:true});
+console.log('CLICK', r.result?.result?.value);
+await new Promise(r=>setTimeout(r,5000));
+const info=await send('Runtime.evaluate',{expression:`JSON.stringify(window.__cap||[])`,returnByValue:true});
+console.log('CAP', info.result?.result?.value);
+ws.close();

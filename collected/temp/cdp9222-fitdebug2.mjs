@@ -1,0 +1,14 @@
+import {openPage} from './cdp9222-lib.mjs';
+import {attach} from './e2e-helpers.mjs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:9000});
+const h=attach(p);
+await h.clickTitle('适配视图'); await p.sleep(1000);
+console.log('after fit',await p.evalv(`document.querySelector('.react-flow__viewport').style.transform`), 'nodes', await p.evalv(`document.querySelectorAll('.react-flow__node').length`));
+await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.title||'').startsWith('定位')); if(b)b.click();})()`); await p.sleep(400);
+console.log('modal',await p.evalv(`!!document.querySelector('input[placeholder*="搜节点标题"]')`));
+await p.typeText('sem-source'); await p.sleep(700);
+console.log('q',await p.evalv(`document.querySelector('input[placeholder*="搜节点标题"]')?.value`));
+await p.key('Enter','Enter'); await p.sleep(3000);
+console.log('after focus',await p.evalv(`document.querySelector('.react-flow__viewport').style.transform`),'has node',await p.evalv(`!!document.querySelector('.react-flow__node[data-id="sem-source"]')`));
+console.log('nodeCount',await p.evalv(`document.querySelectorAll('.react-flow__node').length`),'ids',await p.evalv(`[...document.querySelectorAll('.react-flow__node')].map(n=>n.getAttribute('data-id')).slice(0,8)`));
+await p.close(); process.exit(0);

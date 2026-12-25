@@ -1,0 +1,12 @@
+import {openPage} from './cdp9222-lib.mjs';
+const p=await openPage('http://localhost:8787/atlas-e2e-20261225',{wait:8500,reuseUrl:'atlas-e2e-20261225'});
+await p.evalv(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.title||'').startsWith('定位')); if(b)b.click();})()`); await p.sleep(500);
+await p.evalv(`(()=>{const e=document.querySelector('input[placeholder*="搜节点标题"]'); const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; s.call(e,'状态 A：IDLE 待机'); e.dispatchEvent(new Event('input',{bubbles:true}));})()`); await p.sleep(700);
+const rect=await p.evalv(`(()=>{const rows=[...document.querySelectorAll('button')].filter(b=>b.querySelector('.truncate.text-xs.font-semibold')); const b=rows.find(b=>(b.innerText||'').includes('状态 A：IDLE 待机')&&!b.innerText.includes('Edge')); if(!b)return null; const r=b.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2,text:b.innerText.replace(/\\n+/g,'|').slice(0,80)};})()`);
+console.log('rect',rect);
+await p.clickAt(rect.x,rect.y); await p.sleep(2500);
+console.log('scale',await p.evalv(`document.querySelector('.react-flow__viewport').style.transform`));
+console.log('modal?',await p.evalv(`!!document.querySelector('input[placeholder*="搜节点标题"]')`));
+console.log('fsm?',await p.evalv(`!!document.querySelector('.react-flow__node[data-id="fsm-idle"]')`), 'nodes', await p.evalv(`document.querySelectorAll('.react-flow__node').length`));
+console.log('inspector?',await p.evalv(`!!document.querySelector('button[title="关闭编辑面板"]')`));
+console.log('errors',p.errors); await p.close(); process.exit(0);

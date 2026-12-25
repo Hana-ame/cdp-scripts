@@ -1,0 +1,11 @@
+const targetId='<TARGET_ID>';
+const ws=new WebSocket(`ws://127.0.0.1:9222/devtools/page/${targetId}`);
+let seq=0; const pend=new Map();
+ws.onmessage=ev=>{const m=JSON.parse(ev.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id);}};
+await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
+const send=(method,params={})=>new Promise(res=>{const i=++seq;pend.set(i,res);ws.send(JSON.stringify({id:i,method,params}));});
+const ev=async expr=>{const r=await send('Runtime.evaluate',{expression:expr,returnByValue:true,awaitPromise:true}); if(r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0,300)); return r.result?.result?.value;};
+await send('Page.bringToFront');
+const stateStr=await ev(`(()=>{const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0}; const el=document.querySelector('.ql-editor[contenteditable="true"]'); const txt=e=>e?(e.innerText||e.textContent||'').trim():null; const dialogs=[...document.querySelectorAll('[role=dialog],dialog')].filter(vis).map(e=>txt(e).slice(0,400)); const panel=document.querySelector('#tm-opt-github-panel'); const chips=[...document.querySelectorAll('gem-attachment-content, .gem-attachment-content, [class*=attachment]')].filter(vis).map(e=>txt(e).slice(0,160)).slice(0,10); const btns=[...document.querySelectorAll('button')].filter(vis).map(b=>txt(b)).filter(t=>/导入|GitHub/i.test(t||'')); const msgs=[...document.querySelectorAll('user-query, model-response, message-content')].map(e=>txt(e)).filter(Boolean).slice(-4).map(s=>s.slice(0,600)); return JSON.stringify({title:document.title,url:location.href,dialogs,panel:panel?txt(panel).slice(0,500):null,editor:el?txt(el).slice(0,600):null,editorHtml:el?el.innerHTML.slice(0,1000):null,chips,btns,msgs,bodyTail:document.body.innerText.slice(-700)});})()`);
+console.log(JSON.stringify(JSON.parse(stateStr),null,2));
+ws.close();
