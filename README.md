@@ -25,6 +25,7 @@
   - `collected/doubao-powershell/`：PowerShell CDP / 本地 CDP 代理 HTTP 工具（target 列举、导航、求值、下载、Cookie/UA、批量询问与字幕抓取等）。
   - `collected/temp/`：本机 Temp 根目录收集的 275 个 CDP 自动化脚本（Atlas e2e、Gemini/D27 调试、CDP 探测与 helper）；相关 helper 同目录保留，导入路径已改为相对路径。
   - `collected/workbuddy-tools/`：WorkBuddy Electron 窗口 CDP 辅助脚本。
+  - `collected/workbuddy-python/`：从本机 WorkBuddy 工作区收集的 16 个 Python/JS CDP 脚本（含 `cdp.py`、`cdp_local.py`、`cdp_daemon.py`、`cdp_ws.py`、`cdp_browser.py` 等），运行时需把 `<WORKSPACE>` / `<USER>` 占位符替换为本机路径，默认端口 `9411`。
   - `collected/taskpad-tests/`：taskpad 无头浏览器 CDP 测试脚本。
   - `collected/snake-game-tests/`：snake-game 浏览器 CDP 冒烟测试。
   - `collected/kb-download-cdp/`：知识库下载模块中的 CDP 工具副本。
