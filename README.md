@@ -29,7 +29,7 @@
   - `collected/taskpad-tests/`：taskpad 无头浏览器 CDP 测试脚本。
   - `collected/snake-game-tests/`：snake-game 浏览器 CDP 冒烟测试。
   - `collected/kb-download-cdp/`：知识库下载模块中的 CDP 工具副本。
-  - `collected/kb-web-play/`：2026-12-26 从知识库工作区 `web-play` 收集的 18 个浏览器读取/探测辅助脚本：通用 browser-level CDP 连接 `kb-cdp.mjs`、Stage1st 列表与帖子读取、滑块验证辅助 `s1-pass-captcha.mjs`、cookie 导出、页面导航/窗口置前/目标求值探测，以及 Hacker News 与 grugbrain 页面读取示例。现有页面 target ID 改为 `S1_TARGET` 或命令行参数；`export-stage1st-cookies.mjs` 会写出包含登录 cookie 的 Netscape 格式文件，输出文件仅限本地使用、切勿提交。
+  - `collected/kb-web-play/`：2026-12-26 从知识库工作区 `web-play` 收集的浏览器读取/探测辅助脚本：通用 browser-level CDP 连接 `kb-cdp.mjs`、Stage1st 列表与帖子读取、滑块验证辅助 `s1-pass-captcha.mjs`、cookie 导出、页面导航/窗口置前/目标求值探测，以及 Hacker News 与 grugbrain 页面读取示例；`cdp-focus-emulation.mjs` 用于诊断并解除 hidden 页面的输入事件节流（见下节避坑）。现有页面 target ID 改为 `S1_TARGET` 或命令行参数；`export-stage1st-cookies.mjs` 会写出包含登录 cookie 的 Netscape 格式文件，输出文件仅限本地使用、切勿提交。
   - `collected/` 下的脚本是历史快照，运行时可能需要替换占位符（如 `<user>`、`<BROWSER_UUID>`、`<TARGET_ID>`、`<CHAT_ID>`、`<session>`、`<AGENT_WORKSPACE>`）并自行检查环境路径与端口；新脚本建议优先复用 `lib/cdp.mjs`。
 - `tools/check-sensitive.mjs`：敏感信息扫描器；配合 `.githooks/pre-commit` 在提交前自动检查暂存区文件。本地敏感词表 `.sensitive-words.txt` 被 `.gitignore` 忽略，只保留在本机。已剔除密码管理、凭据填充和项目专用迭代脚本；代理文档只给回环监听与开启鉴权的示例，默认端口已统一脱敏。
 
@@ -70,6 +70,21 @@ node scripts/gemini-send-text.mjs <page-target-id> ./prompt.txt
 BROWSER_UUID=<endpoint-id> TARGET_URL_PREFIX='https://example.com/' \
   node tests/edge-cdp-daemon/events.mjs
 ```
+
+## 避坑：hidden 页面会把输入事件节流到 ~5 秒/次
+
+用 CDP 给页面派发 `Input.dispatchMouseEvent` / `Input.insertText` 前，先确认 `document.visibilityState === "visible"`：
+
+- **症状**：每次 `Input.dispatchMouseEvent` 耗时约 **5000ms**（实测 5005–5033ms），连发几十次才能拖完一次滑块；`Page.bringToFront`、`Target.activateTarget`、`Browser.setWindowBounds` normal↔maximized 都改不过来，`document.hasFocus()` 还可能是 `true`。
+- **触发场景**：CDP 代理/daemon 由 SSH 或计划任务在非交互式会话（session 0）里启动，而浏览器在交互式会话；窗口最小化/被遮挡；远程 daemon 连上的页面从未真正置前。
+- **修复**：在 `Target.attachToTarget` 拿到的 raw session 上调用一次
+
+  ```js
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
+  ```
+
+  页面立刻变 `visible`（`document.hidden === false`），同一条鼠标事件降到 **约 15ms**（实测 13ms / 16ms）。不需要先 `Runtime.enable` / `Page.enable`；override 跟着 session 走，重新 attach 后要重设。`collected/kb-web-play/cdp-focus-emulation.mjs <targetId> [--probe]` 可直接打印 before/after 状态与探测耗时。
+- **连带坑**：页面通过验证后自动跳转，旧 session 上 `Runtime.evaluate` 会返回空/报错；若按“一直导航中 → 超时”去 `Page.reload`，会把已经通过的页面刷回验证页。正确做法是重新 `Target.attachToTarget` 再读标题/URL 判断是否已离开验证页（`collected/kb-web-play/s1-pass-captcha.mjs` 已按此处理）。
 
 ## 脱敏与敏感词检查
 

@@ -17,7 +17,13 @@ async function ensureSession() {
   for (let i = 0; i < 20; i++) {
     try {
       const att = await b.send('Target.attachToTarget', { targetId: TARGET, flatten: true });
-      if (att && att.sessionId) { sid = att.sessionId; return true; }
+      if (att && att.sessionId) {
+        sid = att.sessionId;
+        // Remote/minimized/no-foreground pages report visibilityState=hidden, which throttles
+        // Input.dispatchMouseEvent to ~5s each; focus emulation makes the page visible (~15ms).
+        try { await b.send('Emulation.setFocusEmulationEnabled', { enabled: true }, sid); } catch (e) {}
+        return true;
+      }
     } catch (e) {}
     await sleep(500);
   }
@@ -173,7 +179,19 @@ for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {
   for (let i = 1; i <= 20; i++) {
     await sleep(1000);
     const stRaw = await readStateOnce();
-    if (!stRaw) { console.log(i + 's (eval null — page navigating)'); await sleep(500); continue; }
+    if (!stRaw) {
+      // After passing, the page navigates and the old session's evaluate fails; re-attach and
+      // re-read once before treating it as a timeout, otherwise a passed page gets reloaded.
+      console.log(i + 's (eval null — page navigating)');
+      await sleep(500);
+      sid = null; await ensureSession();
+      const retry = await readStateOnce();
+      if (!retry) continue;
+      const s2 = JSON.parse(retry);
+      console.log(i + 's (after reattach)', JSON.stringify(s2));
+      if (s2.title && !/Verification/.test(s2.title)) { outcome = 'passed'; break; }
+      continue;
+    }
     const s = JSON.parse(stRaw);
     console.log(i + 's', JSON.stringify(s));
     if (s.title && !/Verification/.test(s.title)) { outcome = 'passed'; break; }
